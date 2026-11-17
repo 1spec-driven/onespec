@@ -290,3 +290,29 @@ Onereview also applies the core and project maintainability checks. Findings nam
 severity and source location. It stays read-only. Standalone build reviews can emit a score;
 when OnePlan calls it, findings feed the planner's single combined assessment. A maintainability
 assessment does not certify acceptance that the review did not run.
+
+## Executor dispatch
+
+OneBuild prints `OneSpec build: <ID>` at startup. Use `executor: self` to execute here (the
+default), or an executor name to open a terminal through the configured launcher. The launched
+task receives the installed OneBuild path, change spec and build ID, with `executor: self`
+so it executes rather than dispatching again. The dispatching invocation reports the terminal
+name and stops; the next OnePlan reviews the result.
+
+For example, add this to the system TOML config:
+
+```toml
+[executors.muse]
+command = "muse"
+
+[launcher]
+command = "hc run --bg --name {name} --cwd {cwd} {executor_command} {task}"
+```
+
+Each placeholder must be a separate argument and appear exactly once. Commands are split
+into arguments without a shell; the task remains one literal argument. Quote paths with
+spaces and use a wrapper script for shell expressions. The bundled `dispatch.py` helper
+requires Python 3.13 but does not require the OneSpec tool to be installed. An unknown
+executor, invalid config or missing launcher reports an error before starting anything.
+If the launcher fails or times out, inspect its output and reported terminal name before
+retrying: it may have started a terminal before failing.
