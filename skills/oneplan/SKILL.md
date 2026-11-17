@@ -50,6 +50,29 @@ A finished change spec is a record of what was built, not a plan: plan from this
 
 One cycle turn covers Steps 1–3 below and ends at the author checkpoint. Execution (`onebuild`) runs between checkpoints, possibly by a different agent, so both the build record and the approved plan must be self-contained in the change spec.
 
+## OneSpec settings
+
+Resolve each key independently: invocation > project agent instructions > system config > default.
+Read a `## OneSpec settings` section in the project's `AGENTS.md` or `CLAUDE.md`, one key per
+line, for example `- review: always` and `- executor: muse`. Conflicting project declarations
+are a visible configuration error; do not silently choose one.
+
+- `review: always | on-demand | never`, default `on-demand`: run the maintainability checklist
+  on every review, only when requested, or never by default. An explicit `/oneplan review`
+  forces it once regardless of the other settings.
+- `executor: self | <executor-table name>`, default `self`: select who executes `onebuild`.
+  OnePlan reads settings but does not dispatch an executor.
+
+Read TOML from `$ONESPEC_CONFIG` when set. Otherwise read `onespec/config.toml` under the
+platform's standard user config directory: macOS `~/Library/Application Support`, Linux
+`$XDG_CONFIG_HOME` or `~/.config`, Windows `%APPDATA%`. Settings live in `[settings]`;
+`[executors.<name>]` supplies a `command`; `[launcher]` supplies its `command` template.
+A missing default file supplies defaults. An explicitly selected missing file, unreadable or
+invalid TOML, an unsupported review value or a malformed selected executor is a visible error.
+Read and validate the needed configuration before starting any executor. The skills run on
+hosts without the `onespec` command, so do not require that command to read these settings.
+
+
 ## Checkpoint commands
 
 A project may declare checkpoint commands in its agent instructions (`AGENTS.md`, `CLAUDE.md`), one per role, with `<tag>` standing for the build tag:
@@ -72,6 +95,34 @@ Skip if this is the first build of the change spec. The previous build may have 
 - Run the build's acceptance check: its accept command when the project declares checkpoint commands. It asks nothing; the review questions wait for Step 4. The author has merged and released before the turn starts. Acceptance inherits the live/external rule: green suite alone does not pass a live claim — observe the real effect; missing or denied proof is a block, not a pass. Fix issues and re-verify until it passes, keeping all fixes **uncommitted**.
 - For patches that claimed a live/external effect, confirm the record shows that effect was observed (not only a green suite or synthetic stand-in). A blocked live step that was marked done or skipped is drift.
 - Reflect: if the build seriously drifted from its plan, propose a process change.
+
+### Record the previous build's assessment
+
+Emit one `onespec-score` block for the previous build. These are model-assessed metrics;
+do not copy mechanical git statistics into the block or write metrics into the project.
+Read the installed OneSpec version (the adjacent `onespec/VERSION` when available) and the
+reviewing model from host logs. Record `unknown` if either cannot be observed; never guess
+the model from memory or its own claimed identity. Executor identity belongs to telemetry's
+host-log join and is not a field in either report block.
+
+Run the checklist only when the resolved review setting requires it or `/oneplan review`
+was requested. When it runs, load onereview through the host's normal skill mechanism when available,
+keep the planning model as reviewer, and read [the maintainability checklist](maintainability.md)
+and assess the entire build diff, including code the review subsequently fixed. Report core
+and project severities separately. Scoring does not widen acceptance fixes: present other
+findings to the author. Omit maintainability and findings when the checklist did not run.
+
+```onespec-score
+build: <previous build ID>
+reviewer: oneplan <skill version>, <host-recorded reviewing model>
+correctness: acceptance <pass|fail: clause>; blocked live steps <n> (<p>% of planned patches)
+maintainability: core <high>/<medium>/<low>; project <high>/<medium>/<low>
+- <check ID> <severity> <file:line>: <one-line finding>
+```
+
+Use actual acceptance evidence: an unobserved live clause cannot become `pass`. Count planned
+patches blocked by live steps and state their percentage of the planned patch set; an unavailable
+denominator is `unknown`. Print the full report once in the session, not into the build record.
 
 ## Step 2: Plan the next build
 
@@ -125,6 +176,30 @@ Break the build into ordered atomic patches named `<TAG><n>.1…`, the same stri
   approves the plan.
 
 
+### Record complexity before execution
+
+Estimate complexity from the final plan just written, before execution. Emit one block:
+
+```onespec-plan
+build: <new build ID>
+complexity: volume <1-10>; algorithmic <1-10>; architectural <1-10>; external systems <count>
+```
+
+Use integer scores with these fixed anchors; external systems mutated is a non-negative count:
+
+- Volume: 1 one patch in one module; 3 three to five patches in two or three modules; 5 about
+  eight patches across several modules; 7 twelve or more patches or six or more modules;
+  10 most of the codebase.
+- Algorithmic: 1 wiring, plumbing or configuration; 3 straightforward parsing or mapping;
+  5 non-trivial logic with several cases, merging, caching or a state machine; 7 concurrency,
+  consistency, failure recovery or a non-obvious algorithm; 10 research-grade.
+- Architectural: 1 within the existing structure; 3 a new function or class in an existing
+  module; 5 a new component or interface; 7 changed contracts across modules or a migration;
+  10 a re-architecture.
+
+A redo uses the same plan and complexity estimate. Preserve uncertainty rather than inventing
+facts about external systems. Do not put the executor's identity into this block.
+
 ## Step 4: Author checkpoint
 
 Make proposed changes to the change spec: append the new build record after the existing ones, with `Status: planned, awaiting author checkpoint`; the backlog stays last. When the author approves the plan, set `Status: planned, approved <date>`, then, when the project declares checkpoint commands, start one terminal tab for the author that runs the previous build's review and then the new build's authorize, so the author answers everything in one sitting. A failed review answer ends the sitting: rework the plan before asking for authorization.
@@ -132,6 +207,18 @@ Make proposed changes to the change spec: append the new build record after the 
 Present in one message: 
 - the previous-build review (acceptance result, any uncommitted fix diff with its verification and a proposed commit message, reflection)
 - the summary of the next-build plan (improvement, acceptance check, patch list). The plan will be either committed manually, or by `onebuild`.
+
+Show a one-line cost/quality summary at the checkpoint, naming unknown cost or evidence.
+When the checklist ran, include high-severity findings with that summary. After the author has
+answered the existing review questions, emit a second score block for the previous build:
+
+```onespec-score
+build: <previous build ID>
+failed_review_answers: <non-negative count>
+```
+
+Do not invent answers, count unanswered questions as passed, or emit a completed answer count
+before observing the checkpoint result. This block does not repeat the first assessment.
 
 - Let author request commit of the fixes. If requested, tag commit with the build tag (e.g. `LC1: <description>`).
 - Let author explicitly invoke execution with the `onebuild` skill.
