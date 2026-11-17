@@ -105,6 +105,7 @@ reviewing model from host logs. Record `unknown` if either cannot be observed; n
 the model from memory or its own claimed identity. Executor identity belongs to telemetry's
 host-log join and is not a field in either report block.
 
+
 Run the checklist only when the resolved review setting requires it or `/oneplan review`
 was requested. When it runs, load onereview through the host's normal skill mechanism when available,
 keep the planning model as reviewer, and read [the maintainability checklist](maintainability.md)

@@ -285,3 +285,8 @@ macOS `~/Library/Application Support`, Linux `$XDG_CONFIG_HOME` or `~/.config`, 
 A missing default config uses the defaults. `executor` defaults to `self`; executor dispatch is
 part of `onebuild`. Reviewers report the observed host model and shared OneSpec version, or
 `unknown` when those cannot be observed.
+
+Onereview also applies the core and project maintainability checks. Findings name a check,
+severity and source location. It stays read-only. Standalone build reviews can emit a score;
+when OnePlan calls it, findings feed the planner's single combined assessment. A maintainability
+assessment does not certify acceptance that the review did not run.

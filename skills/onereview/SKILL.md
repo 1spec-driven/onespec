@@ -125,6 +125,41 @@ Spec files in the change-spec folder, with their lifecycle status.
 If the project has no change specs, omit the section.
 
 
+### Maintainability assessment
+
+Read [the maintainability checklist](maintainability.md). For an identified build,
+review the entire `<ID>.*` diff, including executor-written code that a later review fixed;
+exclude generated, vendored and lock files. Apply every core check and the project's own agent
+rules, counting the groups separately. Name each check, severity, `file:line` and a one-line
+explanation. Remain read-only: present findings to the author or caller, including findings
+that block acceptance; do not make fixes as part of this skill.
+
+When oneplan calls this review, return findings and counts for its single combined score.
+Do not emit a duplicate assessment block. A request limited to maintainability runs this
+checklist pass without expanding into an unrelated workspace coverage audit.
+
+In a standalone build review, emit one report with the identified build ID. If no build can be
+identified from the invocation, change spec or commit subjects, keep the findings in the human
+report, state that build attribution is unavailable, and do not invent a keyed score block.
+
+Read the installed OneSpec version (the adjacent `onespec/VERSION` when available) and the
+reviewing model from host logs. Record `unknown` if either cannot be observed; never guess
+the model from memory or its own claimed identity. Executor identity belongs to telemetry's
+host-log join and is not a field in either report block.
+
+
+```onespec-score
+build: <identified build ID>
+reviewer: onereview <skill version>, <host-recorded reviewing model>
+correctness: acceptance unknown (not run by onereview); blocked live steps unknown
+maintainability: core <high>/<medium>/<low>; project <high>/<medium>/<low>
+- <check ID> <severity> <file:line>: <one-line finding>
+```
+
+This score reports maintainability. It cannot certify acceptance that this read-only review
+did not run. Print the full report once in the session and include high-severity findings in
+its one-line summary; write no metric or finding into the project.
+
 ### Produce the report
 
 Output a structured report in this format:
