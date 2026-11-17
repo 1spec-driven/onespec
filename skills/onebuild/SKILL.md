@@ -7,6 +7,54 @@ description: Execute a planned build's patches in order — implement, verify, r
 
 Input: a planned build with ordered atomic patches (see `oneplan`). For each patch, in sequence:
 
+Read the planned build ID from the change spec and print `OneSpec build: <ID>` as a visible
+assistant line at the start of this invocation. Do not invent an ID.
+
+## OneSpec settings
+
+Resolve each key independently: invocation > project agent instructions > system config > default.
+Read a `## OneSpec settings` section in the project's `AGENTS.md` or `CLAUDE.md`, one key per
+line, for example `- review: always` and `- executor: muse`. Conflicting project declarations
+are a visible configuration error; do not silently choose one.
+
+- `review: always | on-demand | never`, default `on-demand`: run the maintainability checklist
+  on every review, only when requested, or never by default. An explicit `/oneplan review`
+  forces it once regardless of the other settings.
+- `executor: self | <executor-table name>`, default `self`: select who executes `onebuild`.
+  OnePlan reads settings but does not dispatch an executor.
+
+Read TOML from `$ONESPEC_CONFIG` when set. Otherwise read `onespec/config.toml` under the
+platform's standard user config directory: macOS `~/Library/Application Support`, Linux
+`$XDG_CONFIG_HOME` or `~/.config`, Windows `%APPDATA%`. Settings live in `[settings]`;
+`[executors.<name>]` supplies a `command`; `[launcher]` supplies its `command` template.
+A missing default file supplies defaults. An explicitly selected missing file, unreadable or
+invalid TOML, an unsupported review value or a malformed selected executor is a visible error.
+Read and validate the needed configuration before starting any executor. The skills run on
+hosts without the `onespec` command, so do not require that command to read these settings.
+
+
+0. **Resolve and dispatch** before implementing any patch. Run the bundled
+   [dispatch helper](dispatch.py) with Python 3.13 or later, passing the change spec path.
+   Resolve its path beside this `SKILL.md`; do not require an installed `onespec` command.
+   Pass an invocation's `executor: <name>` as `--executor <name>` (including `self`), and
+   otherwise let the helper resolve project and system settings. For example:
+   `python3 "<absolute skill directory>/dispatch.py" "<spec path>" --executor muse`.
+   Unknown executor or missing launcher is a visible error and starts nothing. Report any
+   helper error and stop; never fall back to self after a failed dispatch.
+
+   If the result says `executor: self`, continue below. Otherwise the helper starts the
+   selected executor through the configured launcher with a task naming this `onebuild`
+   by absolute path, the change spec and build ID, and `executor: self` to prevent a loop.
+   **Stop this invocation** after reporting the terminal name; do not implement, wait for,
+   or review the delegated build. The next `oneplan` reviews its result.
+
+   The launcher is an argument template, not a shell expression. Each of `{name}`, `{cwd}`,
+   `{executor_command}` and `{task}` must occur once as a separate argument. The executor
+   command expands to program arguments; the task stays one literal argument. Use a wrapper
+   script for shell logic. Launcher output is visible. A failed or timed-out launcher can
+   leave a terminal behind: inspect its reported name and output before retrying; a cleanup
+   error must not replace the original error.
+
 Approval: if the build record still reads `Status: planned, awaiting author checkpoint`, this invocation is the author's approval. Set `Status: planned, approved <date>` before the first patch; it lands with that patch's checkbox.
 
 1. **Implement** the patch. Stay within its planned scope.
