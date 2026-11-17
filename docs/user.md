@@ -269,3 +269,19 @@ Status: planned, awaiting author checkpoint
 - **Acceptance check**: how a build's improvement is verified.
 - **Evidence**: the recorded result of running the acceptance check.
 - **Defect**: code or tests that disagree with the spec they reference.
+
+
+## Review settings and metrics
+
+OnePlan prints `onespec-score` for the previous build and `onespec-plan` complexity for the new
+plan. Reports stay in the session rather than the change spec. Set `review: always`,
+`review: on-demand` (the default), or `review: never` under `## OneSpec settings` in the project's
+agent instructions. `/oneplan review` requests the maintainability checklist once. It reports
+findings separately from acceptance fixes so scoring does not widen the build's scope.
+
+Invocation settings override project instructions, then the system TOML config, then defaults.
+The config is `$ONESPEC_CONFIG`, or `onespec/config.toml` in the platform user-config directory:
+macOS `~/Library/Application Support`, Linux `$XDG_CONFIG_HOME` or `~/.config`, Windows `%APPDATA%`.
+A missing default config uses the defaults. `executor` defaults to `self`; executor dispatch is
+part of `onebuild`. Reviewers report the observed host model and shared OneSpec version, or
+`unknown` when those cannot be observed.
