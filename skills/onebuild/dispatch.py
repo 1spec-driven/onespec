@@ -13,6 +13,7 @@ from pathlib import Path
 if __package__:
     from .config import read_config
 else:
+    sys.dont_write_bytecode = True
     from config import read_config
 
 _MAX_INPUT_BYTES = 1024 * 1024
