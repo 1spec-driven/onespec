@@ -306,7 +306,7 @@ For example, add this to the system TOML config:
 command = "muse"
 
 [launcher]
-command = "hc run --bg --name {name} --cwd {cwd} {executor_command} {task}"
+command = "/absolute/path/to/onespec launch hc --name {name} --cwd {cwd} {executor_command} {task}"
 ```
 
 Each placeholder must be a separate argument and appear exactly once. Commands are split
@@ -316,6 +316,14 @@ requires Python 3.13 but does not require the OneSpec tool to be installed. An u
 executor, invalid config or missing launcher reports an error before starting anything.
 If the launcher fails or times out, inspect its output and reported terminal name before
 retrying: it may have started a terminal before failing.
+
+The `onespec launch hc` wrapper adds `--no-daemon` to Codex when absent and answers known
+Muse, Codex, Grok and Cursor trust dialogs once in the checkout you dispatched. It confirms
+delivery when the task's first 64 whitespace-normalized characters are visible or hc reports
+`working`. The startup deadline is 20 seconds, within OneBuild's launcher deadline. It waits
+on hc output/status events and never resends the task. Unknown blocking screens and startup
+failures name the terminal and leave it available for inspection with `hc read <name>`.
+
 
 
 ## Local telemetry setup
