@@ -27,6 +27,10 @@ _KEYS = ('time', 'agent', 'author', 'status', 'note')
 _INDICATORS = '-?:,[]{}#&*!|>\'"%@`'
 
 
+class _ConcurrentEditError(ValueError):
+    pass
+
+
 @dataclass(frozen=True)
 class Item:
     time: str
@@ -177,13 +181,20 @@ class StatusLog:
         self.root = root.resolve()
         self.path = self.root / 'docs/todo/status.log.yaml'
         result = subprocess.run(['git', 'rev-parse', '--git-path', f'onespec/status-log/{reader}.yaml'], cwd=self.root, capture_output=True, text=True, check=True)
-        self.snapshot = self.root / result.stdout.strip()
+        self._legacy_snapshot = self.root / result.stdout.strip()
+        self.snapshot = self.path.parent / '.status-log' / f'{reader}.yaml'
         self.written = self.snapshot.with_name('written.yaml')
+
+    def _load_metadata(self, path: Path) -> list[Item]:
+        items, modified = _load(path)
+        if modified is None:
+            items, _ = _load(self._legacy_snapshot.with_name(path.name))
+        return items
 
     def _read(self) -> tuple[Report, list[Item], list[Item]]:
         current, modified = _load(self.path)
-        previous, _ = _load(self.snapshot)
-        written, _ = _load(self.written)
+        previous = self._load_metadata(self.snapshot)
+        written = self._load_metadata(self.written)
         known = {item.key: item for item in written}
         before = {item.key: item for item in previous}
         found = {item.key: item for item in current}
@@ -222,16 +233,24 @@ class StatusLog:
         render(written)
         current, _ = _load(self.path)
         if current != expected:
-            raise ValueError('Status log changed while reading; retry the operation to preserve the new edit.')
+            raise _ConcurrentEditError('Status log changed while reading; retry the operation to preserve the new edit.')
         if current != report.items:
             _atomic(self.path, report.items)
-        if _load(self.written)[0] != written:
+        self.snapshot.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            with (self.snapshot.parent / '.gitignore').open('x', encoding='utf-8') as ignored:
+                ignored.write('*\n')
+        except FileExistsError:
+            pass
+        saved, modified = _load(self.written)
+        if modified is None or saved != written:
             _atomic(self.written, written)
         _atomic(self.snapshot, report.items)
         return report
 
     def forget(self) -> None:
         self.snapshot.unlink(missing_ok=True)
+        self._legacy_snapshot.unlink(missing_ok=True)
 
     def read(self) -> Report:
         report, written, expected = self._read()
@@ -267,7 +286,7 @@ class StatusLog:
         if not math.isfinite(seconds) or not 0 <= seconds <= 3600:
             raise ValueError('Wait limit must be between 0 and 3600 seconds.')
         deadline = time.monotonic() + seconds
-        initial = self.read()
+        initial = self._poll(deadline)
         if initial.changes:
             initial.reason = 'change'
             return initial
@@ -279,7 +298,7 @@ class StatusLog:
             if ready is not None:
                 ready.set()
             while True:
-                report = self.read()
+                report = self._poll(deadline)
                 if report.changes:
                     report.reason = 'change'
                     return report
@@ -309,6 +328,14 @@ class StatusLog:
                     if original is None:
                         raise
                     original.add_note(f'Cannot stop launcher wait: {cleanup}')
+
+    def _poll(self, deadline: float) -> Report:
+        while True:
+            try:
+                return self.read()
+            except _ConcurrentEditError:
+                if time.monotonic() >= deadline:
+                    raise
 
 
 def open_editor(path: Path, *, template: str | None = None, platform: str | None = None) -> None:
@@ -359,14 +386,14 @@ def main() -> None:
         words = wait_words(wait_template) if wait_template is not None else None
         log = StatusLog(args.root, args.reader)
         if args.operation == 'edit':
-            report = log.read()
             log.path.parent.mkdir(parents=True, exist_ok=True)
             try:
                 log.path.open('x', encoding='utf-8').close()
             except FileExistsError:
                 pass
             open_editor(log.path, template=config.get('settings', {}).get('editor'))
-            report.reason = 'editor launched'
+            print(json.dumps({'reason': 'editor launched'}))
+            return
         elif args.operation == 'forget':
             log.forget()
             print(json.dumps({'reason': 'reader copy removed'}))

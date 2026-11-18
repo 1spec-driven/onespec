@@ -55,8 +55,10 @@ Use the bundled [status log helper](statuslog.py) with Python 3.13 or later, wit
 installed `onespec` command. Resolve its absolute path beside this skill's `SKILL.md`. Run it from
 the project directory, or pass `--root <project-directory>` before the operation. Set `--reader` to
 `<build>-planner` for the planner or `<build>-executor` for the executor; keep that name across resumed
-turns. Readers have separate last-read copies in the repository's git directory, so reading never
-consumes another agent's changes.
+turns. Readers have separate last-read copies in `docs/todo/.status-log/`, so reading never
+consumes another agent's changes. The helper creates that directory with a `.gitignore` of `*`;
+metadata stays in the worktree and needs no write to the git directory. Missing copies migrate
+from the old git-directory location on first use; `forget` removes both reader copies.
 
 Each item has `time`, exactly one owner (`agent` or `author`) whose value is a one-sentence action,
 `status`, and optional `note`. The owner and sentence identify the item; no ids. Name the build in
@@ -81,8 +83,9 @@ python3 <absolute-statuslog.py> --reader <build>-executor set "execute build <bu
 Inspect the JSON `changes` as well as `items`. Report a `sentence the agent did not write`; a
 reworded action is a new item, never an approval for the original. Do not act on unrecognized
 sentences. Agent items lost or altered by a stale editor save are restored and reported; report the
-restore in chat. If the helper reports a concurrent edit, re-read and retry against the fresh
-contents. Other errors are visible failures, never an empty log or proof that nothing changed.
+restore in chat. If `read`, `add` or `set` reports a concurrent edit, re-read and retry against the
+fresh contents. `wait` retries that race within its deadline instead of ending the watch.
+Other errors are visible failures, never an empty log or proof that nothing changed.
 If metadata fails after the visible log changed, correct the reported permissions and read again;
 for an unregistered item left by a failed add, remove that exact item and repeat the add.
 
@@ -139,6 +142,7 @@ Use the same reader as the existing planner or executor, including across resume
 role is established, read the build record before acting; ask which build or role only if it remains
 ambiguous. Do not claim executor work from another agent. Check whether this agent already has a
 wait running: do not start a duplicate watch or consume its reader changes from a second process.
+`edit` does not read or update reader copies, so it may open the log while a watch is running.
 Let the existing wait return and handle its output, or explicitly end that wait before reading now.
 
 For projects declaring authorize or review commands, point to those commands for author answers
