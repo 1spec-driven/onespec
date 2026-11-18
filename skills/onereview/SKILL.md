@@ -135,30 +135,73 @@ explanation. Remain read-only: present findings to the author or caller, includi
 that block acceptance; do not make fixes as part of this skill.
 
 When oneplan calls this review, return findings and counts for its single combined score.
-Do not emit a duplicate assessment block. A request limited to maintainability runs this
+Do not emit duplicate assessment lines. A request limited to maintainability runs this
 checklist pass without expanding into an unrelated workspace coverage audit.
 
 In a standalone build review, emit one report with the identified build ID. If no build can be
 identified from the invocation, change spec or commit subjects, keep the findings in the human
-report, state that build attribution is unavailable, and do not invent a keyed score block.
+report, state that build attribution is unavailable, and do not invent a keyed score line.
 
 Read the installed OneSpec version (the adjacent `onespec/VERSION` when available) and the
-reviewing model from host logs. Record `unknown` if either cannot be observed; never guess
-the model from memory or its own claimed identity. Executor identity belongs to telemetry's
-host-log join and is not a field in either report block.
+reviewing model from host logs. State `unknown` when either cannot be observed; never guess
+the model from memory or its own claimed identity. A required version that cannot be observed
+cannot form a valid keyed report: state the missing evidence in the human summary. An unknown
+host model can use `model=unknown`. Executor identity belongs to telemetry's host-log join and
+is not a field in the report lines.
 
 
-```onespec-score
-build: <identified build ID>
-reviewer: onereview <skill version>, <host-recorded reviewing model>
-correctness: acceptance unknown (not run by onereview); blocked live steps unknown
-maintainability: core <high>/<medium>/<low>; project <high>/<medium>/<low>
-- <check ID> <severity> <file:line>: <one-line finding>
+### Canonical telemetry reports
+
+Prepare reports while reviewing and planning, then print them once in the checkpoint message only,
+inside one fenced `logfmt` block. A standalone review uses its final report message as the checkpoint.
+Do not print metric lines in intermediate commentary or write them into the project.
+
+Each report is one canonical logfmt line: a label followed by single-space-separated `key=value`
+pairs. Quote a value containing a space, `=` or `"` with double quotes. Inside quotes, use only
+`\"` and `\\` escapes. Keys are exact; missing or extra keys make a report malformed.
+
+| Label | Required keys | Conditional keys |
+|-------|---------------|------------------|
+| `onespec-plan` | `build`, `volume`, `algorithmic`, `architectural`, `external_systems` | None |
+| `onespec-score` | `build`, `skill`, `skill_version`, `model`, `acceptance`, `blocked_live_steps`, `planned_patches`, `checklist` | `failed_clause` only with acceptance fail; `core_high`, `core_medium`, `core_low`, `project_high`, `project_medium`, `project_low` only when the checklist ran |
+| `onespec-finding` | `build`, `check`, `severity`, `location`, `note` | `rule` only for a project check |
+| `onespec-checkpoint` | `build`, `failed_review_answers` | None |
+
+Use a build ID matching `[A-Z]{2,}[0-9]+`, a `skill_version` matching `x.y.z`, non-negative
+integer counts, complexity scores from 1 to 10, and an external-systems count. `planned_patches`
+may instead be `unknown`. Acceptance is exactly `pass` or `fail`; checklist is `ran` or `skipped`.
+Findings use a core check ID or `project`, severity `high`, `medium` or `low`, and a `file:line`
+location; a project finding includes the rule's text. Omit conditional keys when inapplicable.
+Telemetry derives the blocked-step percentage; do not print it as a report key.
+
+Prepare the score and one line per finding at review time, the plan before execution, and the
+checkpoint count only after observing the author's review answers. A revised plan before
+execution prints a new plan line; the latest one before the start line or first patch commit
+wins. Differing plans after execution starts make complexity unknown. Do not invent answers
+or count unanswered questions as passed.
+
+The bare labels are format version 1. A changed format gets a versioned label such as
+`onespec-score/2`; do not improvise keys. Telemetry keeps reading the 0.5.0 fenced reports,
+archives malformed or unsupported reports raw with a warning, and validates archived reports
+again before joining them. Any value containing `<` or `>` is a placeholder and never joins.
+Use placeholders in documentation examples, including these intentionally invalid examples:
+
+```logfmt
+onespec-score build=<ID> skill=oneplan skill_version=<x.y.z> model=<model> acceptance=fail failed_clause="<unobserved clause>" blocked_live_steps=<n> planned_patches=<n> checklist=skipped
+onespec-finding build=<ID> check=<check> severity=<severity> location=<file:line> note="<one-line finding>"
+onespec-plan build=<ID> volume=<n> algorithmic=<n> architectural=<n> external_systems=<n>
+onespec-checkpoint build=<ID> failed_review_answers=<n>
 ```
 
-This score reports maintainability. It cannot certify acceptance that this read-only review
-did not run. Print the full report once in the session and include high-severity findings in
-its one-line summary; write no metric or finding into the project.
+
+Prepare `onespec-score` with `skill=onereview`, `checklist=ran`, the separate core/project
+counts, and one `onespec-finding` line per finding. This assessment cannot certify acceptance
+that the review did not run: use `acceptance=fail` and name the unobserved acceptance in
+`failed_clause`. Obtain the blocked-live-step count from observed evidence or the build record;
+do not invent it. If required report evidence is unavailable, state the missing evidence in
+the human report instead of fabricating a valid line. Print the lines once in the final
+checkpoint message, with high-severity findings in its one-line summary. Remain read-only;
+write no metric or finding into the project.
 
 ### Produce the report
 
