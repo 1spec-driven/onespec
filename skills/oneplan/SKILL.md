@@ -98,12 +98,14 @@ Skip if this is the first build of the change spec. The previous build may have 
 
 ### Record the previous build's assessment
 
-Emit one `onespec-score` block for the previous build. These are model-assessed metrics;
-do not copy mechanical git statistics into the block or write metrics into the project.
+Prepare one `onespec-score` line for the previous build; emit it at the checkpoint. These are model-assessed metrics;
+do not copy mechanical git statistics into the line or write metrics into the project.
 Read the installed OneSpec version (the adjacent `onespec/VERSION` when available) and the
-reviewing model from host logs. Record `unknown` if either cannot be observed; never guess
-the model from memory or its own claimed identity. Executor identity belongs to telemetry's
-host-log join and is not a field in either report block.
+reviewing model from host logs. State `unknown` when either cannot be observed; never guess
+the model from memory or its own claimed identity. A required version that cannot be observed
+cannot form a valid keyed report: state the missing evidence in the human summary. An unknown
+host model can use `model=unknown`. Executor identity belongs to telemetry's host-log join and
+is not a field in the report lines.
 
 
 Run the checklist only when the resolved review setting requires it or `/oneplan review`
@@ -113,17 +115,54 @@ and assess the entire build diff, including code the review subsequently fixed. 
 and project severities separately. Scoring does not widen acceptance fixes: present other
 findings to the author. Omit maintainability and findings when the checklist did not run.
 
-```onespec-score
-build: <previous build ID>
-reviewer: oneplan <skill version>, <host-recorded reviewing model>
-correctness: acceptance <pass|fail: clause>; blocked live steps <n> (<p>% of planned patches)
-maintainability: core <high>/<medium>/<low>; project <high>/<medium>/<low>
-- <check ID> <severity> <file:line>: <one-line finding>
+### Canonical telemetry reports
+
+Prepare reports while reviewing and planning, then print them once in the checkpoint message only,
+inside one fenced `logfmt` block. A standalone review uses its final report message as the checkpoint.
+Do not print metric lines in intermediate commentary or write them into the project.
+
+Each report is one canonical logfmt line: a label followed by single-space-separated `key=value`
+pairs. Quote a value containing a space, `=` or `"` with double quotes. Inside quotes, use only
+`\"` and `\\` escapes. Keys are exact; missing or extra keys make a report malformed.
+
+| Label | Required keys | Conditional keys |
+|-------|---------------|------------------|
+| `onespec-plan` | `build`, `volume`, `algorithmic`, `architectural`, `external_systems` | None |
+| `onespec-score` | `build`, `skill`, `skill_version`, `model`, `acceptance`, `blocked_live_steps`, `planned_patches`, `checklist` | `failed_clause` only with acceptance fail; `core_high`, `core_medium`, `core_low`, `project_high`, `project_medium`, `project_low` only when the checklist ran |
+| `onespec-finding` | `build`, `check`, `severity`, `location`, `note` | `rule` only for a project check |
+| `onespec-checkpoint` | `build`, `failed_review_answers` | None |
+
+Use a build ID matching `[A-Z]{2,}[0-9]+`, a `skill_version` matching `x.y.z`, non-negative
+integer counts, complexity scores from 1 to 10, and an external-systems count. `planned_patches`
+may instead be `unknown`. Acceptance is exactly `pass` or `fail`; checklist is `ran` or `skipped`.
+Findings use a core check ID or `project`, severity `high`, `medium` or `low`, and a `file:line`
+location; a project finding includes the rule's text. Omit conditional keys when inapplicable.
+Telemetry derives the blocked-step percentage; do not print it as a report key.
+
+Prepare the score and one line per finding at review time, the plan before execution, and the
+checkpoint count only after observing the author's review answers. A revised plan before
+execution prints a new plan line; the latest one before the start line or first patch commit
+wins. Differing plans after execution starts make complexity unknown. Do not invent answers
+or count unanswered questions as passed.
+
+The bare labels are format version 1. A changed format gets a versioned label such as
+`onespec-score/2`; do not improvise keys. Telemetry keeps reading the 0.5.0 fenced reports,
+archives malformed or unsupported reports raw with a warning, and validates archived reports
+again before joining them. Any value containing `<` or `>` is a placeholder and never joins.
+Use placeholders in documentation examples, including these intentionally invalid examples:
+
+```logfmt
+onespec-score build=<ID> skill=oneplan skill_version=<x.y.z> model=<model> acceptance=fail failed_clause="<unobserved clause>" blocked_live_steps=<n> planned_patches=<n> checklist=skipped
+onespec-finding build=<ID> check=<check> severity=<severity> location=<file:line> note="<one-line finding>"
+onespec-plan build=<ID> volume=<n> algorithmic=<n> architectural=<n> external_systems=<n>
+onespec-checkpoint build=<ID> failed_review_answers=<n>
 ```
 
-Use actual acceptance evidence: an unobserved live clause cannot become `pass`. Count planned
-patches blocked by live steps and state their percentage of the planned patch set; an unavailable
-denominator is `unknown`. Print the full report once in the session, not into the build record.
+
+Use actual acceptance evidence: an unobserved live clause cannot become `pass`. Record it as
+`acceptance=fail` with the unobserved clause in `failed_clause`. Count planned patches blocked
+by live steps; preserve an unavailable planned-patch denominator as `unknown`. Prepare the
+assessment now and print it with the plan and observed answer count at the checkpoint.
 
 ## Step 2: Plan the next build
 
@@ -179,12 +218,8 @@ Break the build into ordered atomic patches named `<TAG><n>.1…`, the same stri
 
 ### Record complexity before execution
 
-Estimate complexity from the final plan just written, before execution. Emit one block:
-
-```onespec-plan
-build: <new build ID>
-complexity: volume <1-10>; algorithmic <1-10>; architectural <1-10>; external systems <count>
-```
+Estimate complexity from the final plan just written, before execution. Prepare one
+`onespec-plan` line with the keys in Canonical telemetry reports; print it at the checkpoint.
 
 Use integer scores with these fixed anchors; external systems mutated is a non-negative count:
 
@@ -199,7 +234,7 @@ Use integer scores with these fixed anchors; external systems mutated is a non-n
   10 a re-architecture.
 
 A redo uses the same plan and complexity estimate. Preserve uncertainty rather than inventing
-facts about external systems. Do not put the executor's identity into this block.
+facts about external systems. Do not put the executor's identity into this line.
 
 ## Step 4: Author checkpoint
 
@@ -211,15 +246,10 @@ Present in one message:
 
 Show a one-line cost/quality summary at the checkpoint, naming unknown cost or evidence.
 When the checklist ran, include high-severity findings with that summary. After the author has
-answered the existing review questions, emit a second score block for the previous build:
-
-```onespec-score
-build: <previous build ID>
-failed_review_answers: <non-negative count>
-```
-
-Do not invent answers, count unanswered questions as passed, or emit a completed answer count
-before observing the checkpoint result. This block does not repeat the first assessment.
+answered the existing review questions, prepare the `onespec-checkpoint` line for the previous
+build with its observed `failed_review_answers` count. Print it with the prepared review,
+findings and plan in the checkpoint's single logfmt block. The checkpoint line does not repeat
+the assessment. Never emit a completed count before observing the checkpoint result.
 
 - Let author request commit of the fixes. If requested, tag commit with the build tag (e.g. `LC1: <description>`).
 - Let author explicitly invoke execution with the `onebuild` skill.

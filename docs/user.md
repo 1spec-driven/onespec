@@ -273,8 +273,14 @@ Status: planned, awaiting author checkpoint
 
 ## Review settings and metrics
 
-OnePlan prints `onespec-score` for the previous build and `onespec-plan` complexity for the new
-plan. Reports stay in the session rather than the change spec. Set `review: always`,
+OnePlan prepares `onespec-score` for the previous build and `onespec-plan` complexity for the new
+plan, then prints them once in the checkpoint message only, inside a single `logfmt` fence.
+Findings use `onespec-finding`; observed review-answer counts use `onespec-checkpoint`.
+Their typed keys are shared by OnePlan and Onereview. Quote values with spaces, equals signs
+or quotes; only quote and backslash escapes are supported. Placeholder examples never join
+telemetry. Malformed reports stay archived raw with a warning; 0.5.0 fences remain readable.
+The latest plan before a build start line or first patch commit wins; differing plans after
+that boundary make complexity unknown. Reports stay in the session rather than the change spec. Set `review: always`,
 `review: on-demand` (the default), or `review: never` under `## OneSpec settings` in the project's
 agent instructions. `/oneplan review` requests the maintainability checklist once. It reports
 findings separately from acceptance fixes so scoring does not widen the build's scope.
