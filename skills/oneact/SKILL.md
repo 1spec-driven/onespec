@@ -63,7 +63,10 @@ from the old git-directory location on first use; `forget` removes both reader c
 Each item has `time`, exactly one owner (`agent` or `author`) whose value is a one-sentence action,
 `status`, and optional `note`. The owner and sentence identify the item; no ids. Name the build in
 the sentence wherever that distinguishes actions. Statuses are empty (pending), `in progress`,
-`done`, `blocked`, and `declined`. A note records conditions on an approval or what a check observed.
+`done`, `approved`, `blocked`, and `declined`. `approved` is valid only on author items
+starting with `approve `; it means the same as `done`. Keep the author's word in the file.
+Every rule that reads `done` also reads `approved` this way, including waits and plan approval.
+A note records conditions on an approval or what a check observed.
 A time is the last status change in local `YY-MM-DD HH:MM`; author changes use the log's modification
 time when detected. The helper re-reads before writing, replaces atomically, quotes values only
 where needed, and rejects unsupported YAML with a line-named error. Every helper write puts pending,
@@ -73,7 +76,8 @@ flat item fields, plain text or double quotes with escaped quotes and backslashe
 between items; no comments, nesting, anchors or other YAML. Each file is capped at 1 MiB.
 
 Only agents add sentences or update agent items. The author changes only author statuses and notes;
-never answer an author item yourself. Use `read` before acting and before adding or changing items:
+never answer an author item yourself except through the invocation approval below.
+Use `read` before acting and before adding or changing items:
 
 ```text
 python3 <absolute-statuslog.py> --reader <build>-planner read
@@ -94,9 +98,10 @@ for an unregistered item left by a failed add, remove that exact item and repeat
 ### Items and checks
 
 At planning, add every authorization with its action, scope and attempt cap, every author action,
-and the agent's execution and acceptance steps. An author operation names its command and the
-directory to run it from in the sentence, and is marked `done` after it succeeds. A plan change
-adds new sentences for changed actions; do not silently reword an approved sentence. Honor grants
+and the agent's execution and acceptance steps. Each author item states the action itself,
+understandable alone: what to do, where (command and directory or file), and what `done` or `declined`
+means. Never ask the author to mark another item. An author operation is marked `done` after it
+succeeds. A plan change adds new sentences for changed actions; do not silently reword an approved sentence. Honor grants
 already recorded by the author in the invocation, change spec or log, preserving their scope and
 cap; the log does not require the author to approve an existing grant again.
 
@@ -113,6 +118,28 @@ to `blocked` with evidence; it cannot approve one. The author's word stands for 
 author can do or see. Carry conditions in notes into the action; an unclear condition stops that
 action rather than expanding its grant.
 
+### Plan approval
+
+At planning, add the author item `approve build <ID>'s plan in <spec path> and start it with <executor>`
+using the resolved executor. For `self`, replace `with <executor>` with `in the planner's session`.
+The sentence names the reviewable plan and execution action; `done` or `approved` authorizes that
+plan and starts it, while `declined` returns it for revision. Preserve the exact sentence on reads.
+A changed plan needs a new approval item rather than rewording an approved action.
+
+On `done` or `approved`, the watching planner runs `onebuild` for the named build and spec. Pass the
+executor named in the note when supplied, otherwise the one in the sentence; an unclear note stops
+that action for clarification. Run self execution in the planner's session. Honor all separate
+live-step scope and attempt caps. With nobody watching, nothing starts until `/oneact` or `/onebuild`
+runs; `/oneact` follows this rule when it owns the planner role.
+
+Running `/onebuild` on a build whose record still awaits the checkpoint is the author's approval.
+Before dispatching or executing, read the log, add the matching approval item if missing, then run
+`approve-plan "<sentence>"`. This is the only way an agent marks an author item `done`: the helper
+accepts only an agent-written author sentence starting with `approve build `, and writes only the
+fixed note `approved by running /onebuild`. It cannot approve other author actions or accept a
+custom note. A helper failure stops the invocation before dispatch or implementation. An invocation
+on an already-approved build preserves its existing authorization and note conditions.
+
 ### Blocking and resuming
 
 Keep agent execution and acceptance items current. An executor that needs an author action adds
@@ -124,8 +151,8 @@ python3 <absolute-statuslog.py> --reader <build>-executor wait --seconds 60
 ```
 
 Read every returned change, report it in chat and check whether it concerns the blocked action.
-On `done`, perform the effect check, mark the execution item `in progress`, and continue only when
-the check passes. On `declined`, stop the build and record the reason in the execution item's note.
+On `done` or `approved`, perform the effect check, mark the execution item `in progress`, and
+continue only when the check passes. On `declined`, stop the build and record the reason in the execution item's note.
 Unrelated edits and wait limits are not answers: re-read and wait again. A helper or host failure
 is reported in chat; never claim a wait is running when it is not. The planner does not relay
 answers between terminals. Agents report through their existing chat and this log; no desktop
@@ -169,7 +196,9 @@ Tell the author to change only author statuses and notes, save, and leave the se
 ## Act now
 
 Run `read` and inspect both the returned items and changes. Report changes in this chat, including
-unknown or reworded sentences and any restored agent item. Check every relevant author `done` effect
+unknown or reworded sentences and any restored agent item. For a planner-owned plan approval,
+start `onebuild` on `done` or `approved` as described in Plan approval, carrying the executor note
+into the invocation; an unclear note stops the action. Check every relevant author `done` or `approved` effect
 that this agent can observe before acting, carrying note conditions into its grant. On a failed
 check, use `block-author` with the evidence and report it. Pending or blocked items remain open;
 `declined` stops the affected work with its reason recorded. Unrelated answers do not resume a block.
