@@ -33,6 +33,103 @@ Read and validate the needed configuration before starting any executor. The ski
 hosts without the `onespec` command, so do not require that command to read these settings.
 
 
+## Status log
+
+### Choose the checkpoint channel
+
+Read the project's agent instructions first. If it declares an authorize or review checkpoint command,
+keep using those commands for author answers until the project explicitly migrates to the log. Do not
+create a competing log for those questions. The accept command is unchanged and asks nothing. Every
+other project uses the status log, including projects with only an accept command. The instructions
+below apply to projects using the log.
+
+### Log and writers
+
+Use one committed file, `docs/todo/status.log.yaml`, for the project. Commit its changes only with a
+patch or build record that would be committed anyway; a status change alone must not move the head
+whose acceptance evidence is being checked. Keep detailed descriptions in the change spec or chat.
+
+Use the bundled [status log helper](statuslog.py) with Python 3.13 or later, without requiring an
+installed `onespec` command. Resolve its absolute path beside this skill's `SKILL.md`. Run it from
+the project directory, or pass `--root <project-directory>` before the operation. Set `--reader` to
+`<build>-planner` for the planner or `<build>-executor` for the executor; keep that name across resumed
+turns. Readers have separate last-read copies in the repository's git directory, so reading never
+consumes another agent's changes.
+
+Each item has `time`, exactly one owner (`agent` or `author`) whose value is a one-sentence action,
+`status`, and optional `note`. The owner and sentence identify the item; no ids. Name the build in
+the sentence wherever that distinguishes actions. Statuses are empty (pending), `in progress`,
+`done`, `blocked`, and `declined`. A note records conditions on an approval or what a check observed.
+A time is the last status change in local `YY-MM-DD HH:MM`; author changes use the log's modification
+time when detected. The helper re-reads before writing, replaces atomically, quotes values only
+where needed, and rejects unsupported YAML with a line-named error. The strict subset allows only
+flat item fields, plain text or double quotes with escaped quotes and backslashes, and blank lines
+between items; no comments, nesting, anchors or other YAML. Each file is capped at 1 MiB.
+
+Only agents add sentences or update agent items. The author changes only author statuses and notes;
+never answer an author item yourself. Use `read` before acting and before adding or changing items:
+
+```text
+python3 <absolute-statuslog.py> --reader <build>-planner read
+python3 <absolute-statuslog.py> --reader <build>-planner add author "approve <action, scope and attempt cap>"
+python3 <absolute-statuslog.py> --reader <build>-executor add agent "execute build <build>" --status "in progress"
+python3 <absolute-statuslog.py> --reader <build>-executor set "execute build <build>" blocked --note "<reason>"
+```
+
+Inspect the JSON `changes` as well as `items`. Report a `sentence the agent did not write`; a
+reworded action is a new item, never an approval for the original. Do not act on unrecognized
+sentences. Agent items lost or altered by a stale editor save are restored and reported; report the
+restore in chat. If the helper reports a concurrent edit, re-read and retry against the fresh
+contents. Other errors are visible failures, never an empty log or proof that nothing changed.
+If metadata fails after the visible log changed, correct the reported permissions and read again;
+for an unregistered item left by a failed add, remove that exact item and repeat the add.
+
+### Items and checks
+
+At planning, add every authorization with its action, scope and attempt cap, every author action,
+and the agent's execution and acceptance steps. An author operation names its command and the
+directory to run it from in the sentence, and is marked `done` after it succeeds. A plan change
+adds new sentences for changed actions; do not silently reword an approved sentence. Honor grants
+already recorded by the author in the invocation, change spec or log, preserving their scope and
+cap; the log does not require the author to approve an existing grant again.
+
+An authorization is an author item: `done` approves it as written, and `note` may narrow it. A live
+step added later is a new author item. A capped attempt is an agent item, preceded by a separate
+agent dependency-check item; check outside dependencies first and record the observed result.
+Record each attempted operation at most once and account for it against its cap before a retry.
+
+Treat author `done` as a request for an effect check wherever the agent can check it: a preview with
+no changes, a DNS answer, an installed or deployed version. Check before acting on the answer.
+If the check fails, record what was observed with the helper's `block-author "<sentence>" "<evidence>"`
+operation, report it in chat, and wait for correction. That operation may only set an author item
+to `blocked` with evidence; it cannot approve one. The author's word stands for what only the
+author can do or see. Carry conditions in notes into the action; an unclear condition stops that
+action rather than expanding its grant.
+
+### Blocking and resuming
+
+Keep agent execution and acceptance items current. An executor that needs an author action adds
+its author item, sets its execution item `blocked` with the reason, reports the block in its own
+chat, then waits on the log in bounded chunks:
+
+```text
+python3 <absolute-statuslog.py> --reader <build>-executor wait --seconds 60
+```
+
+Read every returned change, report it in chat and check whether it concerns the blocked action.
+On `done`, perform the effect check, mark the execution item `in progress`, and continue only when
+the check passes. On `declined`, stop the build and record the reason in the execution item's note.
+Unrelated edits and wait limits are not answers: re-read and wait again. A helper or host failure
+is reported in chat; never claim a wait is running when it is not. The planner does not relay
+answers between terminals. Agents report through their existing chat and this log; no desktop
+notifications or new channel. Nobody watching is acceptable, but say so: the author then learns
+of a block or completion from the executor's chat. `/oneact` reads and acts on the log on demand;
+`/oneact edit` opens it for the author.
+
+When a reader is retired after its work and verification hand-off ends, use `forget` to remove its
+last-read copy. Keep the bounded project-wide agent-written record needed to detect stale saves.
+
+
 0. **Resolve and dispatch** before implementing any patch. Run the bundled
    [dispatch helper](dispatch.py) with Python 3.13 or later, passing the change spec path.
    Resolve its path beside this `SKILL.md`; do not require an installed `onespec` command.
@@ -56,6 +153,12 @@ hosts without the `onespec` command, so do not require that command to read thes
    error must not replace the original error.
 
 Approval: if the build record still reads `Status: planned, awaiting author checkpoint`, this invocation is the author's approval. Set `Status: planned, approved <date>` before the first patch; it lands with that patch's checkbox.
+
+For projects using the log, read it as `<build>-executor` after resolving self execution. Add any
+missing planned items without duplicating existing owner/sentence pairs, and set the execution
+item `in progress`. Keep it current after each patch. At a block, use the shared blocking and
+resuming protocol: add the author action, report it in chat, wait, check its effect and continue
+or stop on a declined answer. Grants already recorded by the author remain effective.
 
 1. **Implement** the patch. Stay within its planned scope.
 2. **Verify** the patch demonstrates its planned change: where test-coverable, its test fails before the patch and passes after. The full test suite must be green — the project must be clean for a patch to commit. Green is necessary but not sufficient: if the patch claims a live or external effect (a provider calls us, a platform capability enabled, a credential provisioned), verify by observing that real effect — a synthetic stand-in proves the handler, not the claim. This holds equally when the patch depends on anything the repository does not control, for example another tool's logs or an API's responses: verify against the real thing in this patch, and build fixtures from captured real samples. Judge against the planned claim, not a narrowed post-hoc claim. If the real effect cannot be observed as true (never attempted, inconclusive, or denied), stop before commit — missing proof is a block, not a skip.
@@ -110,7 +213,8 @@ A finished change spec is a record of what was built, not a plan: plan from this
 These steps complete the build. Patches committed with this section unfinished
 is a build not delivered.
 
-6. **Run acceptance once on the final tree.** A gate that ran while verifying a
+6. **Run acceptance once on the final tree.** For log projects, mark execution `done` and acceptance
+   `in progress` before the run, then record the observed verdict on the acceptance item. A gate that ran while verifying a
    patch is not this run: acceptance is one run over the committed head with
    provenance pinned (tree sha, script sha, environment, host). Run it even when
    every clause is covered by a gate — an empty per-build delta means the checks
@@ -132,7 +236,8 @@ is a build not delivered.
    With checkpoint commands, these clauses are the build's review questions,
    answered at the next `oneplan` checkpoint.
    This is distinct from done and from blocked, where a patch could not be
-   completed.
+   completed. In log projects, add each outstanding author action with its command and directory,
+   report it in chat, and leave its answer pending; scripted acceptance does not discharge it.
 
 Fix acceptance failures inside the build's scope and re-verify until it
 passes.
