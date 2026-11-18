@@ -229,6 +229,7 @@ class StatusLog:
     def _save(self, report: Report, written: list[Item], expected: list[Item]) -> Report:
         # Write the visible file first. If metadata fails, report the original error;
         # the next read can reconcile it rather than hiding a partial operation.
+        report.items.sort(key=lambda item: item.owner == 'author' and item.status in ('', 'blocked', 'in progress'))
         render(report.items)
         render(written)
         current, _ = _load(self.path)
