@@ -134,6 +134,22 @@ When a reader is retired after its work and verification hand-off ends, use `for
 last-read copy. Keep the bounded project-wide agent-written record needed to detect stale saves.
 
 
+## Build evidence and capped attempts
+
+Plan a clause that observes the reviewing OnePlan's own report lines as the next review's
+evidence, outside this build's acceptance. Observe it after the checkpoint that emits those
+lines.
+
+Acceptance evidence remains valid when later commits change only the build record or a release's
+version. Pin the original evidence head and tree, and inspect every later diff before reusing
+that evidence; record which commits qualify. Any other change requires re-verification.
+
+Before a capped operation, check its outside dependencies and record the observed result.
+If a dependency check fails, stop before starting the operation; spend no attempt.
+Count an attempt when the operation starts, including an operation that fails, and account
+for it before a retry. Apply this rule with both status-log and checkpoint-command grants.
+
+
 ### Watch after a hand-off
 
 For a project using the log, the planner that hands work off watches: after dispatching an executor,
