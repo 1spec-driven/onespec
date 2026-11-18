@@ -1,6 +1,8 @@
 """Locate and read the cross-host OneSpec configuration."""
 
 import os
+import shlex
+import shutil
 import sys
 import tomllib
 from pathlib import Path
@@ -55,3 +57,66 @@ def project_aliases(explicit: tuple[str, ...] = ()) -> dict[Path, Path]:
                 for source, target in aliases.items()}
     except (TypeError, ValueError, AttributeError) as error:
         raise ValueError(f'Invalid project alias in {location}: {error}') from error
+
+
+def command_words(value: str, *, windows: bool | None = None) -> list[str]:
+    windows = os.name == 'nt' if windows is None else windows
+    words = shlex.split(value, posix=not windows)
+    if windows:
+        words = [word[1:-1] if len(word) > 1 and word[0] == word[-1] and word[0] in '\"\'' else word for word in words]
+    if not words:
+        raise ValueError('Configured command must not be empty.')
+    return words
+
+
+def validate_settings(settings: dict, location: Path) -> None:
+    if not isinstance(settings, dict):
+        raise ValueError(f'settings must be a table in {location}')
+    if settings.get('review', 'on-demand') not in ('always', 'on-demand', 'never'):
+        raise ValueError(f'Unsupported review setting in {location}: {settings["review"]}')
+    executor = settings.get('executor', 'self')
+    if not isinstance(executor, str) or not executor.strip():
+        raise ValueError(f'Invalid executor setting in {location}')
+
+
+def launcher_words(template: str) -> list[str]:
+    words = command_words(template)
+    required = ('{name}', '{cwd}', '{executor_command}', '{task}')
+    if any(words.count(placeholder) != 1 for placeholder in required):
+        raise ValueError('launcher.command must include {name}, {cwd}, {executor_command} and {task} once as separate arguments.')
+    if any(('{' in word or '}' in word) and word not in required for word in words):
+        raise ValueError('Launcher placeholders must be separate arguments; put shell logic in a wrapper script.')
+    return words
+
+
+def validate_system_config() -> tuple[Path, dict[str, str]]:
+    """Validate setup inputs before writing settings or registering jobs."""
+    location, data = read_config()
+    try:
+        settings = data.get('settings', {})
+        validate_settings(settings, location)
+        table = data.get('executors', {})
+        if not isinstance(table, dict):
+            raise ValueError('executors must be a table')
+        resolved = {}
+        for name, entry in table.items():
+            command = entry.get('command') if isinstance(entry, dict) else None
+            if not isinstance(command, str) or not command.strip():
+                raise ValueError(f'Missing executors.{name}.command')
+            program = command_words(command)[0]
+            executable = shutil.which(program)
+            if executable is None:
+                raise ValueError(f'Executor {name}: program {program!r} is not executable on PATH')
+            resolved[name] = executable
+        selected = settings.get('executor', 'self')
+        if selected != 'self' and selected not in table:
+            raise ValueError(f'Unknown executor {selected!r}')
+        if 'launcher' in data or table:
+            launcher = data.get('launcher', {})
+            template = launcher.get('command') if isinstance(launcher, dict) else None
+            if not isinstance(template, str) or not template.strip():
+                raise ValueError('Missing launcher.command')
+            launcher_words(template)
+        return location, resolved
+    except ValueError as error:
+        raise ValueError(f'Invalid OneSpec config {location}: {error}') from error

@@ -316,3 +316,15 @@ requires Python 3.13 but does not require the OneSpec tool to be installed. An u
 executor, invalid config or missing launcher reports an error before starting anything.
 If the launcher fails or times out, inspect its output and reported terminal name before
 retrying: it may have started a terminal before failing.
+
+
+## Local telemetry setup
+
+Run `onespec tele setup` to validate the system config and each executor program on PATH,
+then configure Claude Code's quota status line. Settings use `$CLAUDE_CONFIG_DIR/settings.json`
+or `~/.claude/settings.json`. Setup preserves other keys and an existing telemetry command;
+it refuses a different status line or invalid settings before changing them. The command uses
+an absolute OneSpec executable path. On macOS, setup then registers daily collection and the
+30-minute quota job. If registration fails, the status line remains configured; correct the
+reported error and retry setup. `onespec tele remove` removes only the telemetry status line
+and, on macOS, both jobs. Archives remain in the platform log directory.
