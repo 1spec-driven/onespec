@@ -27,6 +27,10 @@ Read TOML from `$ONESPEC_CONFIG` when set. Otherwise read `onespec/config.toml` 
 platform's standard user config directory: macOS `~/Library/Application Support`, Linux
 `$XDG_CONFIG_HOME` or `~/.config`, Windows `%APPDATA%`. Settings live in `[settings]`;
 `[executors.<name>]` supplies a `command`; `[launcher]` supplies its `command` template.
+Optional `[settings] editor` opens the status log using `{path}` once as a separate argument;
+optional `[launcher] wait` observes a dispatched terminal using `{name}` once as a separate
+argument. Both templates name a program first and run without a shell. Invalid templates
+fail before any command starts.
 A missing default file supplies defaults. An explicitly selected missing file, unreadable or
 invalid TOML, an unsupported review value or a malformed selected executor is a visible error.
 Read and validate the needed configuration before starting any executor. The skills run on
