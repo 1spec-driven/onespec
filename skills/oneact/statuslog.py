@@ -22,7 +22,7 @@ else:
     from config import editor_words, read_config, validate_settings, wait_words
 
 _MAX_BYTES = 1024 * 1024
-_STATUSES = ('', 'in progress', 'done', 'blocked', 'declined')
+_STATUSES = ('', 'in progress', 'done', 'approved', 'blocked', 'declined')
 _KEYS = ('time', 'agent', 'author', 'status', 'note')
 _INDICATORS = '-?:,[]{}#&*!|>\'"%@`'
 
@@ -81,6 +81,7 @@ def parse(text: str) -> list[Item]:
     items: list[Item] = []
     fields: dict[str, str] = {}
     first = 1
+    status_line = 1
     seen: set[tuple[str, str]] = set()
 
     def finish() -> None:
@@ -98,6 +99,8 @@ def parse(text: str) -> list[Item]:
         except ValueError as error:
             raise _error(first, 'time must be YY-MM-DD HH:MM') from error
         item = Item(fields['time'], owner, fields[owner], fields['status'], fields.get('note'))
+        if item.status == 'approved' and not (item.owner == 'author' and item.action.startswith('approve ')):
+            raise _error(status_line, 'approved is only valid on author items starting with approve ')
         if item.key in seen:
             raise _error(first, 'duplicate owner and action sentence')
         seen.add(item.key)
@@ -121,8 +124,10 @@ def parse(text: str) -> list[Item]:
         if key in ('agent', 'author') and ('agent' in fields or 'author' in fields):
             raise _error(number, 'each item has exactly one owner')
         value = _value(raw or '', number)
-        if key == 'status' and value not in _STATUSES:
-            raise _error(number, 'unknown status')
+        if key == 'status':
+            status_line = number
+            if value not in _STATUSES:
+                raise _error(number, 'unknown status')
         fields[key] = value
     finish()
     return items
@@ -270,9 +275,17 @@ class StatusLog:
     def set(self, owner: str, action: str, status: str, note: str | None = None) -> Report:
         if owner != 'agent' and not (owner == 'author' and status == 'blocked' and note):
             raise ValueError('Only the author may answer author items; an agent may block a failed check with a note.')
+        return self._set(owner, action, status, note)
+
+    def approve_plan(self, action: str) -> Report:
+        if not action.startswith('approve build '):
+            raise ValueError('Plan approval needs an author action starting with approve build .')
+        return self._set('author', action, 'done', 'approved by running /onebuild')
+
+    def _set(self, owner: str, action: str, status: str, note: str | None) -> Report:
         report, written, expected = self._read()
         matches = [item for item in written if item.key == (owner, action)]
-        if not matches:
+        if not matches or not any(item.key == (owner, action) for item in report.items):
             raise ValueError(f'Cannot find agent-written item: {action}')
         item = replace(matches[0], status=status, note=note)
         if item.status != matches[0].status:
@@ -363,6 +376,8 @@ def main() -> None:
     commands.add_parser('read')
     commands.add_parser('forget')
     commands.add_parser('edit')
+    approve = commands.add_parser('approve-plan')
+    approve.add_argument('action')
     add = commands.add_parser('add')
     add.add_argument('owner', choices=['agent', 'author'])
     add.add_argument('action')
@@ -401,6 +416,8 @@ def main() -> None:
             return
         elif args.operation == 'add':
             report = log.add(Item(timestamp(), args.owner, args.action, args.status, args.note))
+        elif args.operation == 'approve-plan':
+            report = log.approve_plan(args.action)
         elif args.operation == 'set':
             report = log.set('agent', args.action, args.status, args.note)
         elif args.operation == 'block-author':
