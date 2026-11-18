@@ -15,11 +15,11 @@ from datetime import datetime
 from pathlib import Path
 
 if __package__:
-    from .config import read_config, validate_settings, wait_words
+    from .config import editor_words, read_config, validate_settings, wait_words
 else:
     sys.dont_write_bytecode = True
     sys.path.insert(0, str(Path(__file__).resolve().parent))
-    from config import read_config, validate_settings, wait_words
+    from config import editor_words, read_config, validate_settings, wait_words
 
 _MAX_BYTES = 1024 * 1024
 _STATUSES = ('', 'in progress', 'done', 'blocked', 'declined')
@@ -311,6 +311,22 @@ class StatusLog:
                     original.add_note(f'Cannot stop launcher wait: {cleanup}')
 
 
+def open_editor(path: Path, *, template: str | None = None, platform: str | None = None) -> None:
+    path = path.resolve()
+    platform = sys.platform if platform is None else platform
+    if template is not None:
+        command = [str(path) if word == '{path}' else word for word in editor_words(template)]
+    elif platform == 'win32':
+        # ShellExecute supplies the Windows `start` behavior without cmd parsing.
+        os.startfile(str(path))
+        return
+    else:
+        command = ['open', '-t', str(path)] if platform == 'darwin' else ['xdg-open', str(path)]
+    result = subprocess.run(command, timeout=30)
+    if result.returncode:
+        raise RuntimeError(f'Cannot open status log {path}: editor exited with status {result.returncode}.')
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--root', type=Path, default=Path.cwd())
@@ -318,6 +334,7 @@ def main() -> None:
     commands = parser.add_subparsers(dest='operation', required=True)
     commands.add_parser('read')
     commands.add_parser('forget')
+    commands.add_parser('edit')
     add = commands.add_parser('add')
     add.add_argument('owner', choices=['agent', 'author'])
     add.add_argument('action')
@@ -341,11 +358,20 @@ def main() -> None:
         wait_template = launcher.get('wait') if isinstance(launcher, dict) else None
         words = wait_words(wait_template) if wait_template is not None else None
         log = StatusLog(args.root, args.reader)
-        if args.operation == 'forget':
+        if args.operation == 'edit':
+            report = log.read()
+            log.path.parent.mkdir(parents=True, exist_ok=True)
+            try:
+                log.path.open('x', encoding='utf-8').close()
+            except FileExistsError:
+                pass
+            open_editor(log.path, template=config.get('settings', {}).get('editor'))
+            report.reason = 'editor launched'
+        elif args.operation == 'forget':
             log.forget()
             print(json.dumps({'reason': 'reader copy removed'}))
             return
-        if args.operation == 'add':
+        elif args.operation == 'add':
             report = log.add(Item(timestamp(), args.owner, args.action, args.status, args.note))
         elif args.operation == 'set':
             report = log.set('agent', args.action, args.status, args.note)

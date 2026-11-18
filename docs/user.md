@@ -14,7 +14,7 @@ do, and OneSpec keeps them current as the product changes:
 - **Not done until proven.** Every build records the evidence that it
   delivered what it set out to.
 
-OneSpec ships as six agent skills: instructions your coding agent loads when
+OneSpec ships as seven agent skills: instructions your coding agent loads when
 you invoke one. They run in Claude Code and Codex, and in any host that reads
 a standard skills directory. Your specs are ordinary Markdown files in your
 repository.
@@ -32,7 +32,7 @@ In Claude Code you can instead add the repository as a plugin marketplace:
 /plugin install onespec@onespec
 ```
 
-Either route installs the same six skills. Update and remove them with the
+Either route installs the same seven skills. Update and remove them with the
 tool you installed them with. Invoke a skill by name; in Claude Code that is
 `/oneplan` and so on.
 
@@ -126,6 +126,46 @@ Every build record starts with its status:
    final tree and records the result in the change spec.
 4. **Repeat** until the backlog holds nothing you want to build.
 
+### Answer and follow progress in the status log
+
+For projects without declared authorize or review checkpoint commands, `oneplan` writes the
+build's authorizations, your actions, execution and acceptance steps to `docs/todo/status.log.yaml`.
+Each item is one sentence owned by `author` or `agent`. Detailed plans stay in the change spec.
+
+Run `/oneact edit` to open the log. Change only the status and optional note of author items,
+then save; leave the action sentence and time alone. Empty status means pending. Set an
+authorization to `done` to approve its stated action, scope and attempt cap; a note may narrow
+that grant. Mark your own operation `done` after it succeeds, or use `declined` to refuse it.
+The other statuses are `in progress` and `blocked`. Keep YAML flat: no comments or nested fields.
+
+The agent checks an answer's effect where it can, such as checking the installed version,
+and records a failed check as `blocked` with what it observed. What only you can see remains
+your verification. At a mid-build block, the executor adds your action, reports it in chat,
+and waits in bounded chunks; after your answer and a successful check, it continues itself.
+You do not need to relay the answer between agents.
+
+A planner handing work off watches when its host can resume it after a background wait. It
+reports log changes in chat and can also watch the executor's terminal when configured. If
+the host cannot watch, it says so; run `/oneact` to check and act on answers now. There are no
+desktop notifications. A stale editor save that loses an agent item is detected and repaired,
+with a report in chat. A changed sentence is reported as an unfamiliar item, not treated as
+approval of the old sentence. Commit log changes with the next patch or build record.
+
+To choose your editor, add this to the system TOML config described under Review settings:
+
+```toml
+[settings]
+editor = "code {path}"
+```
+
+`{path}` must appear once as a separate argument. Otherwise `/oneact edit` uses the platform's
+text opener: `open -t` on macOS, `xdg-open` on Linux or Windows `start`. An invalid template or
+failed editor launch is reported; correct the command or file association and try again.
+If a missing log was created before launch failed, the empty file may remain.
+
+Projects already declaring authorize or review commands continue using those commands until
+they explicitly migrate. The accept command continues collecting evidence without questions.
+
 ### Evidence
 
 A build's **acceptance check** says how you can tell its improvement is
@@ -211,6 +251,7 @@ change spec, keeping its record readable in the project's history.
 | `onepatch` | any time | Takes one unplanned fix or change from report to delivery. |
 | `oneplan` | each build | Reviews the previous build and plans the next one, then stops for your approval. |
 | `onebuild` | each build | Carries out an approved plan, one verified commit per patch, and records the evidence. |
+| `oneact` | when needed | Acts on status-log answers now; `oneact edit` opens the log for you. |
 | `onespec` | once per project | Maps existing specs and their coverage. Changes no files. |
 | `onereview` | after changes | Checks spec coverage of what changed. Changes no files. |
 | `onewrap` | end of a change | Folds a finished change spec into its parent and retires it. |
@@ -303,7 +344,8 @@ OneBuild prints `OneSpec build: <ID>` at startup. Use `executor: self` to execut
 default), or an executor name to open a terminal through the configured launcher. The launched
 task receives the installed OneBuild path, change spec and build ID, with `executor: self`
 so it executes rather than dispatching again. The dispatching invocation reports the terminal
-name and stops; the next OnePlan reviews the result.
+name and starts a bounded background watch when supported. It says when it cannot watch;
+the next OnePlan reviews the result.
 
 For example, add this to the system TOML config:
 
@@ -322,6 +364,12 @@ requires Python 3.13 but does not require the OneSpec tool to be installed. An u
 executor, invalid config or missing launcher reports an error before starting anything.
 If the launcher fails or times out, inspect its output and reported terminal name before
 retrying: it may have started a terminal before failing.
+
+To watch terminal completion as well as log changes, configure optional `[launcher] wait` as a
+command template with `{name}` once as a separate argument. Use a wait-only command or wrapper:
+exit zero when that terminal stops, and nonzero on failure. Without it the planner watches only
+the log and says that terminal termination is not watched. Each wait is bounded; a timeout
+causes another check, never an assumed answer. Failed waits are reported.
 
 The `onespec launch hc` wrapper adds `--no-daemon` to Codex when absent and answers known
 Muse, Codex, Grok and Cursor trust dialogs once in the checkout you dispatched. It confirms
