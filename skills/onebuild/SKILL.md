@@ -130,6 +130,45 @@ When a reader is retired after its work and verification hand-off ends, use `for
 last-read copy. Keep the bounded project-wide agent-written record needed to detect stale saves.
 
 
+### Watch after a hand-off
+
+For a project using the log, the planner that hands work off watches: after dispatching an executor,
+or at the checkpoint before the author acts. First check that this host can run a background command
+and resume this agent when it exits. Use that actual background facility, not an unobserved detached
+process or a claim that a tool session will notify you. If the host cannot do that, say "I am not
+watching; use /oneact to check the log" in chat. Do not block the hand-off indefinitely in a foreground
+command or claim a watch is running. Projects using authorize or review commands keep that channel.
+
+When the host can resume the agent, start this bounded command through its background facility,
+using the same `<build>-planner` reader for the watch and subsequent reads:
+
+```text
+python3 <absolute-statuslog.py> --reader <build>-planner wait --seconds 60 --terminal <terminal-name>
+```
+
+Omit `--terminal <terminal-name>` if there is no dispatched terminal. The helper reads optional
+`launcher.wait` from system config, a command template with `{name}` exactly once as a separate
+argument. If absent, it watches only the log: say that executor termination is not being watched.
+A wait command's successful exit means the terminal stopped; a nonzero exit or failed startup is a
+visible error, never a successful executor result. Invalid templates fail before any launch. The
+helper terminates and reaps its own wait process on a log change or timeout; it never terminates
+the executor. Configure a wait-only launcher command, without spawning an executor as a side effect.
+
+When the command returns, inspect its JSON reason and changes and report each change in chat.
+Act on author items this planner owns, checking effects before acting; never relay an answer to the
+executor or take over its patch. Then re-arm the bounded wait with the same reader. A time limit
+is not an answer or proof that nothing will change. On terminal exit, report the stop and read the
+log for its result; do not implement or review the delegated build. Stop watching that terminal,
+keeping a log-only watch if planner-owned author work is still outstanding. On a helper or host
+failure, report the failure and that the watch stopped; re-arm only after the problem is resolved.
+End the watch when the hand-off is complete or the author declines or stops it; release the retired
+reader copy with `forget`. Only the next `oneplan` reviews the executor's delivered build.
+
+Report whether the watch actually started and its bounded duration in the hand-off chat. Do not
+start duplicate watches for the same reader. Preserve returned changes: do not discard a read's
+JSON and then wait, since that would hide the author's edit from this reader's next comparison.
+
+
 0. **Resolve and dispatch** before implementing any patch. Run the bundled
    [dispatch helper](dispatch.py) with Python 3.13 or later, passing the change spec path.
    Resolve its path beside this `SKILL.md`; do not require an installed `onespec` command.
@@ -142,8 +181,11 @@ last-read copy. Keep the bounded project-wide agent-written record needed to det
    If the result says `executor: self`, continue below. Otherwise the helper starts the
    selected executor through the configured launcher with a task naming this `onebuild`
    by absolute path, the change spec and build ID, and `executor: self` to prevent a loop.
-   **Stop this invocation** after reporting the terminal name; do not implement, wait for,
-   or review the delegated build. The next `oneplan` reviews its result.
+   After reporting the terminal name, start the hand-off watch for log projects as described
+   above, when the host can resume this agent. **Stop this invocation** if background resumption
+   is unavailable, after saying you are not watching. Do not implement or review the delegated
+   build; the next `oneplan` reviews its result. Projects using checkpoint commands stop after
+   reporting the terminal name and keep using their existing checkpoint channel.
 
    The launcher is an argument template, not a shell expression. Each of `{name}`, `{cwd}`,
    `{executor_command}` and `{task}` must occur once as a separate argument. The executor
