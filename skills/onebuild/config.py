@@ -31,7 +31,9 @@ def read_config(path: Path | None = None) -> tuple[Path, dict]:
             data = source.read(_MAX_CONFIG_BYTES + 1)
         if len(data) > _MAX_CONFIG_BYTES:
             raise ValueError('configuration exceeds 1 MiB')
-        return location, tomllib.loads(data.decode('utf-8'))
+        parsed = tomllib.loads(data.decode('utf-8'))
+        validate_log_config(parsed)
+        return location, parsed
     except FileNotFoundError as error:
         if not explicit:
             return location, {}
@@ -74,6 +76,8 @@ def validate_settings(settings: dict, location: Path) -> None:
         raise ValueError(f'settings must be a table in {location}')
     if settings.get('review', 'on-demand') not in ('always', 'on-demand', 'never'):
         raise ValueError(f'Unsupported review setting in {location}: {settings["review"]}')
+    if 'editor' in settings:
+        editor_words(settings['editor'])
     executor = settings.get('executor', 'self')
     if not isinstance(executor, str) or not executor.strip():
         raise ValueError(f'Invalid executor setting in {location}')
@@ -120,3 +124,35 @@ def validate_system_config() -> tuple[Path, dict[str, str]]:
         return location, resolved
     except ValueError as error:
         raise ValueError(f'Invalid OneSpec config {location}: {error}') from error
+
+
+def _single_placeholder(template: str, placeholder: str, label: str) -> list[str]:
+    if not isinstance(template, str):
+        raise ValueError(f'{label} must be a command template.')
+    words = command_words(template)
+    if words.count(placeholder) != 1 or any(('{' in word or '}' in word) and word != placeholder for word in words):
+        raise ValueError(f'{label} must include {placeholder} once as a separate argument.')
+    if words[0] == placeholder:
+        raise ValueError(f'{label} must name a program before {placeholder}.')
+    return words
+
+
+def editor_words(template: str) -> list[str]:
+    return _single_placeholder(template, '{path}', 'settings.editor')
+
+
+def wait_words(template: str) -> list[str]:
+    return _single_placeholder(template, '{name}', 'launcher.wait')
+
+
+def validate_log_config(data: dict) -> None:
+    settings = data.get('settings', {})
+    if not isinstance(settings, dict):
+        raise ValueError('settings must be a table')
+    if 'editor' in settings:
+        editor_words(settings['editor'])
+    launcher = data.get('launcher', {})
+    if not isinstance(launcher, dict):
+        raise ValueError('launcher must be a table')
+    if 'wait' in launcher:
+        wait_words(launcher['wait'])
