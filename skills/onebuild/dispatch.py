@@ -2,19 +2,17 @@
 
 import argparse
 import json
-import os
 import re
-import shlex
 import subprocess
 import sys
 import uuid
 from pathlib import Path
 
 if __package__:
-    from .config import read_config
+    from .config import command_words as _words, launcher_words, read_config, validate_settings
 else:
     sys.dont_write_bytecode = True
-    from config import read_config
+    from config import command_words as _words, launcher_words, read_config, validate_settings
 
 _MAX_INPUT_BYTES = 1024 * 1024
 _KEYS = ('review', 'executor')
@@ -55,16 +53,6 @@ def _project_settings(cwd: Path) -> dict[str, str]:
     return resolved
 
 
-def _words(value: str, *, windows: bool | None = None) -> list[str]:
-    windows = os.name == 'nt' if windows is None else windows
-    words = shlex.split(value, posix=not windows)
-    if windows:
-        words = [word[1:-1] if len(word) > 1 and word[0] == word[-1] and word[0] in '\"\'' else word for word in words]
-    if not words:
-        raise ValueError('Configured command must not be empty.')
-    return words
-
-
 def _build_id(spec: Path) -> str:
     text = _text(spec)
     headings = list(re.finditer(r'(?m)^#{2,4}\s+([A-Z]+\d+)\b[^\n]*\n', text))
@@ -90,11 +78,8 @@ def launch(spec: Path, *, skill: Path, executor: str | None = None, config: Path
     settings.update(_project_settings(cwd))
     if executor is not None:
         settings['executor'] = executor
-    if settings['review'] not in ('always', 'on-demand', 'never'):
-        raise ValueError(f'Unsupported review setting in {location}: {settings["review"]}')
+    validate_settings(settings, location)
     selected = settings['executor']
-    if not isinstance(selected, str) or not selected.strip():
-        raise ValueError(f'Invalid executor setting in {location}')
     build = _build_id(spec)
     if selected == 'self':
         return {'build': build, 'executor': 'self'}
@@ -109,12 +94,7 @@ def launch(spec: Path, *, skill: Path, executor: str | None = None, config: Path
         raise ValueError(f'Missing executors.{selected}.command in {location}')
     if not isinstance(template, str) or not template.strip():
         raise ValueError(f'Missing launcher.command in {location}; no executor was started.')
-    words = _words(template)
-    required = ('{name}', '{cwd}', '{executor_command}', '{task}')
-    if any(words.count(placeholder) != 1 for placeholder in required):
-        raise ValueError('launcher.command must include {name}, {cwd}, {executor_command} and {task} once as separate arguments.')
-    if any(('{' in word or '}' in word) and word not in required for word in words):
-        raise ValueError('Launcher placeholders must be separate arguments; put shell logic in a wrapper script.')
+    words = launcher_words(template)
     if not skill.is_file():
         raise ValueError(f'Cannot find the onebuild skill: {skill}')
     name = name or 'onebuild-' + uuid.uuid4().hex[:12]
