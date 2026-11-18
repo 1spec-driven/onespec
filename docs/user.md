@@ -131,12 +131,24 @@ Every build record starts with its status:
 For projects without declared authorize or review checkpoint commands, `oneplan` writes the
 build's authorizations, your actions, execution and acceptance steps to `docs/todo/status.log.yaml`.
 Each item is one sentence owned by `author` or `agent`. Detailed plans stay in the change spec.
+Your pending, blocked and in-progress items sit at the bottom in their original order; each says
+what to do and where, and what accepting or declining it means.
 
 Run `/oneact edit` to open the log. Change only the status and optional note of author items,
 then save; leave the action sentence and time alone. Empty status means pending. Set an
 authorization to `done` to approve its stated action, scope and attempt cap; a note may narrow
-that grant. Mark your own operation `done` after it succeeds, or use `declined` to refuse it.
-The other statuses are `in progress` and `blocked`. Keep YAML flat: no comments or nested fields.
+that grant. You may also use `approved` on an author item whose sentence starts with `approve `;
+it means the same as `done` and stays as you wrote it. Mark your own operation `done` after it
+succeeds, or use `declined` to refuse it. The other statuses are `in progress` and `blocked`.
+Keep YAML flat: no comments or nested fields.
+
+To approve a plan and start it, answer its "approve build … plan … and start it" item with
+`done` or `approved`. It names the change spec and executor; a clear note can choose another
+executor. An unclear note stops the action for clarification, and `declined` returns the plan
+for revision. A watching planner starts the build from your saved answer. Without a watch,
+run `/oneact` in that planner's session or invoke `/onebuild`. Running `/onebuild` on a plan
+awaiting approval records `done` with the note "approved by running /onebuild" before starting.
+It preserves grants and note conditions on a build already approved.
 
 The agent checks an answer's effect where it can, such as checking the installed version,
 and records a failed check as `blocked` with what it observed. What only you can see remains
@@ -149,7 +161,15 @@ reports log changes in chat and can also watch the executor's terminal when conf
 the host cannot watch, it says so; run `/oneact` to check and act on answers now. There are no
 desktop notifications. A stale editor save that loses an agent item is detected and repaired,
 with a report in chat. A changed sentence is reported as an unfamiliar item, not treated as
-approval of the old sentence. Commit log changes with the next patch or build record.
+approval of the old sentence. Opening `/oneact edit` while a watch runs leaves its unread
+changes intact. Saving during a poll makes the watch retry within its deadline; read, add and
+set still report conflicts for retry. A read with nothing to save leaves the log unchanged.
+Commit log changes with the next patch or build record.
+
+Reader copies and the agent-written record stay in `docs/todo/.status-log/`. The helper
+creates its own `.gitignore`, so these files stay out of commits and normal log updates work
+in Codex's sandbox without permission to write under `.git`. Old copies migrate on first use;
+retiring a reader with `forget` removes both its old and new copies.
 
 To choose your editor, add this to the system TOML config described under Review settings:
 
