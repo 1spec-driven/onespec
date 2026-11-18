@@ -174,6 +174,22 @@ When a reader is retired after its work and verification hand-off ends, use `for
 last-read copy. Keep the bounded project-wide agent-written record needed to detect stale saves.
 
 
+## Build evidence and capped attempts
+
+Plan a clause that observes the reviewing OnePlan's own report lines as the next review's
+evidence, outside this build's acceptance. Observe it after the checkpoint that emits those
+lines.
+
+Acceptance evidence remains valid when later commits change only the build record or a release's
+version. Pin the original evidence head and tree, and inspect every later diff before reusing
+that evidence; record which commits qualify. Any other change requires re-verification.
+
+Before a capped operation, check its outside dependencies and record the observed result.
+If a dependency check fails, stop before starting the operation; spend no attempt.
+Count an attempt when the operation starts, including an operation that fails, and account
+for it before a retry. Apply this rule with both status-log and checkpoint-command grants.
+
+
 ### Watch after a hand-off
 
 For a project using the log, the planner that hands work off watches: after dispatching an executor,
@@ -234,6 +250,8 @@ Skip if this is the first build of the change spec. The previous build may have 
 - Check the previous build's "Author action required at completion" items. An outstanding one blocks the next build: present it instead of planning past it.
 - Run the build's acceptance check: its accept command when the project declares checkpoint commands. It asks nothing; the review questions wait for Step 4. The author has merged and released before the turn starts. Acceptance inherits the live/external rule: green suite alone does not pass a live claim — observe the real effect; missing or denied proof is a block, not a pass. Fix issues and re-verify until it passes, keeping all fixes **uncommitted**.
 - For patches that claimed a live/external effect, confirm the record shows that effect was observed (not only a green suite or synthetic stand-in). A blocked live step that was marked done or skipped is drift.
+- For a live step added during review, apply Step 2's outside-repository assumption check
+  and record what proved it before requesting authorization.
 - Reflect: if the build seriously drifted from its plan, propose a process change.
 
 ### Record the previous build's assessment
