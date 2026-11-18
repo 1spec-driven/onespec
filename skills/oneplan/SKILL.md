@@ -108,7 +108,9 @@ the sentence wherever that distinguishes actions. Statuses are empty (pending), 
 `done`, `blocked`, and `declined`. A note records conditions on an approval or what a check observed.
 A time is the last status change in local `YY-MM-DD HH:MM`; author changes use the log's modification
 time when detected. The helper re-reads before writing, replaces atomically, quotes values only
-where needed, and rejects unsupported YAML with a line-named error. The strict subset allows only
+where needed, and rejects unsupported YAML with a line-named error. Every helper write puts pending,
+blocked and in-progress author items last, preserving their relative order. A read with nothing to
+save leaves the visible file's bytes and modification time unchanged. The strict subset allows only
 flat item fields, plain text or double quotes with escaped quotes and backslashes, and blank lines
 between items; no comments, nesting, anchors or other YAML. Each file is capped at 1 MiB.
 
