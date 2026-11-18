@@ -215,7 +215,9 @@ or stop on a declined answer. Grants already recorded by the author remain effec
    - A live/external step that comes back denied, unavailable, or not-authorized — or whose claimed effect cannot be observed — is a blocker even with a green suite. Report it to the author verbatim and stop: do not commit this patch, do not start later patches — that report is the deliverable. Don't route around it: no silent continue, no "pending"/"skipped" status, no marking the patch done, no synthetic proof. Blocked ≠ done; the author decides next.
    - For user-facing work: check against mature desktop software quality, treat library defaults as implementation details, verify new limits at the limit, map tests across affected workflows and failure paths, and document non-default product choices in the change spec.
 4. **Update status**  mark the current patch checkbox `[x]` in the build plan. Leave it unchecked if blocked.
-5. **Commit** in one atomic step with message `<tag><build>.<patch>: <details>` (e.g. `LC1.2: …`).
+5. **Commit** in one atomic step. Copy the current patch's `<TAG><n>.<k>: <title>`
+   verbatim from the change spec's build record as the commit subject; do not invent or
+   paraphrase its title. Put any implementation details in the commit body.
 
 Never batch multiple patches into one commit, and never let a patch span commits.
 
