@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import math
 import re
 import subprocess
 import sys
@@ -9,10 +10,11 @@ import uuid
 from pathlib import Path
 
 if __package__:
-    from .config import command_words as _words, launcher_words, read_config, validate_settings
+    from .config import command_words as _words, launcher_words, read_config, validate_settings, wait_words
 else:
     sys.dont_write_bytecode = True
-    from config import command_words as _words, launcher_words, read_config, validate_settings
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from config import command_words as _words, launcher_words, read_config, validate_settings, wait_words
 
 _MAX_INPUT_BYTES = 1024 * 1024
 _KEYS = ('review', 'executor')
@@ -110,16 +112,62 @@ def launch(spec: Path, *, skill: Path, executor: str | None = None, config: Path
     return {'build': build, 'executor': selected, 'terminal': name}
 
 
+def wait_terminal(name: str, seconds: float, *, config: Path | None = None) -> dict[str, str]:
+    if not math.isfinite(seconds) or not 0 <= seconds <= 3600:
+        raise ValueError('Wait limit must be between 0 and 3600 seconds.')
+    _, data = read_config(config)
+    template = data.get('launcher', {}).get('wait')
+    if template is None:
+        return {'terminal': name, 'reason': 'Planner is not watching; configure launcher.wait.'}
+    command = [name if word == '{name}' else word for word in wait_words(template)]
+    try:
+        with subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as process:
+            try:
+                code = process.wait(timeout=seconds)
+            except subprocess.TimeoutExpired:
+                process.terminate()
+                try:
+                    process.wait(timeout=3)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    process.wait()
+                return {'terminal': name, 'reason': 'limit'}
+            finally:
+                if process.poll() is None:
+                    original = sys.exception()
+                    try:
+                        process.kill()
+                        process.wait()
+                    except (OSError, subprocess.SubprocessError) as cleanup:
+                        if original is None:
+                            raise
+                        original.add_note(f'Cannot stop launcher wait: {cleanup}')
+    except OSError as error:
+        raise RuntimeError(f'Cannot run launcher wait for {name}: {error}') from error
+    if code:
+        raise RuntimeError(f'Launcher wait exited with status {code}; inspect terminal {name}.')
+    return {'terminal': name, 'reason': 'terminal stopped'}
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description='Dispatch a planned onebuild through its configured launcher.')
-    parser.add_argument('spec', type=Path)
+    parser.add_argument('spec', type=Path, nargs='?')
+    parser.add_argument('--wait', metavar='TERMINAL')
+    parser.add_argument('--seconds', type=float, default=60)
     parser.add_argument('--executor')
     parser.add_argument('--config', type=Path)
     parser.add_argument('--name')
     args = parser.parse_args()
     try:
-        result = launch(args.spec, executor=args.executor, config=args.config, name=args.name,
-                        skill=Path(__file__).with_name('SKILL.md'))
+        if args.wait is not None:
+            if args.spec is not None:
+                parser.error('Do not pass a change spec with --wait.')
+            result = wait_terminal(args.wait, args.seconds, config=args.config)
+        else:
+            if args.spec is None:
+                parser.error('Pass a change spec or --wait TERMINAL.')
+            result = launch(args.spec, executor=args.executor, config=args.config, name=args.name,
+                            skill=Path(__file__).with_name('SKILL.md'))
     except (ValueError, RuntimeError, OSError) as error:
         print(f'onebuild: {error}', file=sys.stderr)
         raise SystemExit(1)

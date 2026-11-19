@@ -126,65 +126,22 @@ Every build record starts with its status:
    final tree and records the result in the change spec.
 4. **Repeat** until the backlog holds nothing you want to build.
 
-### Answer and follow progress in the status log
+### Answer at the author checkpoint
 
-For projects without declared authorize or review checkpoint commands, `oneplan` writes the
-build's authorizations, your actions, execution and acceptance steps to `docs/todo/status.log.yaml`.
-Each item is one sentence owned by `author` or `agent`. Detailed plans stay in the change spec.
-Your pending, blocked and in-progress items sit at the bottom in their original order; each says
-what to do and where, and what accepting or declining it means.
+The Planner writes your actions in the change spec you review, each followed by `AUTHOR:`.
+Leave the answer empty while open; enter any text to answer, such as `done`, `skip` or a description
+of what failed. Synonyms and misspellings are accepted; unclear intent prompts a question.
+OnePlan lists open items and stops before planning the next build. Plans contain no mid-build actions.
+Approve a plan at the checkpoint or invoke `/onebuild`; its status becomes `planned, approved`.
+Existing authorizations keep their scope, attempt limits and answer conditions.
 
-Run `/oneact edit` to open the log. Change only the status and optional note of author items,
-then save; leave the action sentence and time alone. Empty status means pending. Set an
-authorization to `done` to approve its stated action, scope and attempt cap; a note may narrow
-that grant. You may also use `approved` on an author item whose sentence starts with `approve `;
-it means the same as `done` and stays as you wrote it. Mark your own operation `done` after it
-succeeds, or use `declined` to refuse it. The other statuses are `in progress` and `blocked`.
-Keep YAML flat: no comments or nested fields.
+The Builder commits patches and writes build-level verification, attempts and problems as logfmt lines
+in its section. If stuck it reports and stops. The Planner reads that section and the commits and
+relaunches on progress; if you must act it adds an item at an unplanned checkpoint. The Planner owns
+plan and review, the Builder owns commits and its section, and you own your answers.
 
-To approve a plan and start it, answer its "approve build … plan … and start it" item with
-`done` or `approved`. It names the change spec and executor; a clear note can choose another
-executor. An unclear note stops the action for clarification, and `declined` returns the plan
-for revision. A watching planner starts the build from your saved answer. Without a watch,
-run `/oneact` in that planner's session or invoke `/onebuild`. Running `/onebuild` on a plan
-awaiting approval records `done` with the note "approved by running /onebuild" before starting.
-It preserves grants and note conditions on a build already approved.
-
-The agent checks an answer's effect where it can, such as checking the installed version,
-and records a failed check as `blocked` with what it observed. What only you can see remains
-your verification. At a mid-build block, the executor adds your action, reports it in chat,
-and waits in bounded chunks; after your answer and a successful check, it continues itself.
-You do not need to relay the answer between agents.
-
-A planner handing work off watches when its host can resume it after a background wait. It
-reports log changes in chat and can also watch the executor's terminal when configured. If
-the host cannot watch, it says so; run `/oneact` to check and act on answers now. There are no
-desktop notifications. A stale editor save that loses an agent item is detected and repaired,
-with a report in chat. A changed sentence is reported as an unfamiliar item, not treated as
-approval of the old sentence. Opening `/oneact edit` while a watch runs leaves its unread
-changes intact. Saving during a poll makes the watch retry within its deadline; read, add and
-set still report conflicts for retry. A read with nothing to save leaves the log unchanged.
-Commit log changes with the next patch or build record.
-
-Reader copies and the agent-written record stay in `docs/todo/.status-log/`. The helper
-creates its own `.gitignore`, so these files stay out of commits and normal log updates work
-in Codex's sandbox without permission to write under `.git`. Old copies migrate on first use;
-retiring a reader with `forget` removes both its old and new copies.
-
-To choose your editor, add this to the system TOML config described under Review settings:
-
-```toml
-[settings]
-editor = "code {path}"
-```
-
-`{path}` must appear once as a separate argument. Otherwise `/oneact edit` uses the platform's
-text opener: `open -t` on macOS, `xdg-open` on Linux or Windows `start`. An invalid template or
-failed editor launch is reported; correct the command or file association and try again.
-If a missing log was created before launch failed, the empty file may remain.
-
-Projects already declaring authorize or review commands continue using those commands until
-they explicitly migrate. The accept command continues collecting evidence without questions.
+Projects already declaring authorize or review commands keep using them unchanged until explicitly migrated.
+The accept command continues collecting evidence without questions.
 
 ### Evidence
 
@@ -271,7 +228,6 @@ change spec, keeping its record readable in the project's history.
 | `onepatch` | any time | Takes one unplanned fix or change from report to delivery. |
 | `oneplan` | each build | Reviews the previous build and plans the next one, then stops for your approval. |
 | `onebuild` | each build | Carries out an approved plan, one verified commit per patch, and records the evidence. |
-| `oneact` | when needed | Acts on status-log answers now; `oneact edit` opens the log for you. |
 | `onespec` | once per project | Maps existing specs and their coverage. Changes no files. |
 | `onereview` | after changes | Checks spec coverage of what changed. Changes no files. |
 | `onewrap` | end of a change | Folds a finished change spec into its parent and retires it. |
@@ -385,11 +341,13 @@ executor, invalid config or missing launcher reports an error before starting an
 If the launcher fails or times out, inspect its output and reported terminal name before
 retrying: it may have started a terminal before failing.
 
-To watch terminal completion as well as log changes, configure optional `[launcher] wait` as a
-command template with `{name}` once as a separate argument. Use a wait-only command or wrapper:
-exit zero when that terminal stops, and nonzero on failure. Without it the planner watches only
-the log and says that terminal termination is not watched. Each wait is bounded; a timeout
-causes another check, never an assumed answer. Failed waits are reported.
+To watch terminal completion, configure optional `[launcher] wait` with `{name}` once as a separate
+argument. Use a wait-only command: exit zero when the terminal stops, and nonzero on failure.
+`dispatch.py --wait <terminal> --seconds <n>` accepts 0–3600 seconds; without that setting the
+Planner says it is not watching. Background resumption must be available before a watch starts.
+Timeout means check again; failed waits are reported. The helper reaps only its wait process.
+When the Builder stops, the Planner reads its section and commits, relaunches on progress,
+and raises the issue with you otherwise. Relaunches have no limit; operation caps still apply.
 
 The `onespec launch hc` wrapper adds `--no-daemon` to Codex when absent and answers known
 Muse, Codex, Grok and Cursor trust dialogs once in the checkout you dispatched. It confirms
