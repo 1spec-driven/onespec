@@ -68,6 +68,45 @@ def _build_id(spec: Path) -> str:
     return planned[0]
 
 
+def _allow_paths(spec: Path, build: str) -> list[Path]:
+    text = _text(spec)
+    heading = re.search(r'(?m)^#{2,4}\s+' + re.escape(build) + r'\b[^\n]*\n', text)
+    section = re.split(r'(?m)^#{1,3}\s+', text[heading.end():], maxsplit=1)[0]
+    paths = []
+    fence = ''
+    for line in section.splitlines():
+        marker = re.match(r'^\s*(`{3,}|~{3,})(.*)$', line)
+        if fence:
+            if marker and marker[1][0] == fence[0] and len(marker[1]) >= len(fence) and not marker[2].strip():
+                fence = ''
+        elif marker:
+            fence = marker[1]
+        elif match := re.match(r'^\s*ALLOW: write (.+?)\s*$', line):
+            path = Path(match[1]).expanduser()
+            if not path.is_absolute():
+                raise ValueError(f'ALLOW: write requires an absolute path in {spec}: {match[1]}')
+            paths.append(path)
+    if fence:
+        raise ValueError(f'Unterminated code fence in {spec}.')
+    return list(dict.fromkeys(paths))
+
+
+def _codex_permissions(cwd: Path, paths: list[Path]) -> list[str]:
+    try:
+        result = subprocess.run(['git', '-C', str(cwd), 'rev-parse', '--path-format=absolute', '--git-common-dir'],
+                                capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.TimeoutExpired) as error:
+        raise ValueError(f'Cannot read the repository git directory in {cwd}: {error}') from error
+    if result.returncode:
+        raise ValueError(f'Cannot identify the repository git directory in {cwd}: {result.stderr.strip()}')
+    common = Path(result.stdout.strip())
+    if not result.stdout.strip() or not common.is_absolute():
+        raise ValueError(f'Cannot identify an absolute repository git directory in {cwd}.')
+    filesystem = ', '.join(f'{json.dumps(str(path))}="write"' for path in dict.fromkeys([common, *paths]))
+    profile = 'permissions.onespec-build={extends=":workspace", filesystem={' + filesystem + '}}'
+    return ['-c', 'approval_policy="never"', '-c', profile, '-c', 'default_permissions="onespec-build"']
+
+
 def launch(spec: Path, *, skill: Path, builder: str | None = None, executor: str | None = None, config: Path | None = None,
            cwd: Path | None = None, name: str | None = None, redo: int = 0) -> dict[str, str]:
     if type(redo) is not int or redo < 0:
@@ -97,6 +136,8 @@ def launch(spec: Path, *, skill: Path, builder: str | None = None, executor: str
         raise ValueError(f'Unknown builder {selected!r} in {location}; configure builders.{selected}.command.')
     entry = table[selected]
     builder_command = command_for_builder(data, selected, entry, location)
+    paths = _allow_paths(spec, build)
+    permission_args = _codex_permissions(cwd, paths) if entry.get('permissions') == 'codex' else []
     launcher = data.get('launcher', {})
     template = launcher.get('command') if isinstance(launcher, dict) else None
     if not isinstance(template, str) or not template.strip():
@@ -112,7 +153,7 @@ def launch(spec: Path, *, skill: Path, builder: str | None = None, executor: str
                  '\nSkip every live step in the original plan. A redo repeats code work only; '
                  'write nothing outside its worktree and temporary directories. '
                  'Log each skipped live step in the Builder log as event=skip reason=redo.')
-    values = {'{name}': [name], '{cwd}': [str(cwd.resolve())], '{executor_command}': _words(builder_command), '{task}': [task]}
+    values = {'{name}': [name], '{cwd}': [str(cwd.resolve())], '{executor_command}': [*_words(builder_command), *permission_args], '{task}': [task]}
     argv = [argument for word in words for argument in values.get(word, [word])]
     try:
         result = subprocess.run(argv, cwd=cwd, timeout=30)
@@ -121,7 +162,8 @@ def launch(spec: Path, *, skill: Path, builder: str | None = None, executor: str
     if result.returncode:
         raise RuntimeError(f'Builder launcher exited with status {result.returncode} for {name}. Inspect its output and any remaining terminal before retrying.')
     return {'build': build, 'builder': selected, 'executor': selected, 'terminal': name,
-            'program': program.executable, 'environment': program.environment}
+            'program': program.executable, 'environment': program.environment,
+            'permissions': 'codex allowlist; approval never' if permission_args else 'Builder runs with its own permissions'}
 
 
 def wait_terminal(name: str, seconds: float, *, config: Path | None = None) -> dict[str, str]:

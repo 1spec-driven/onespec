@@ -118,6 +118,8 @@ def command_for_builder(data: dict, name: str, entry: object, location: Path) ->
     command = entry.get('command') if isinstance(entry, dict) else None
     if not isinstance(command, str) or not command.strip():
         raise ValueError(f'Missing {section}.{name}.command in {location}')
+    if entry.get('permissions') not in (None, 'codex'):
+        raise ValueError(f'Unsupported {section}.{name}.permissions in {location}; use codex or omit permissions.')
     return command
 
 
