@@ -8,7 +8,11 @@ description: Execute a planned build's patches in order — implement, verify, r
 Input: a planned build with ordered atomic patches (see `oneplan`). For each patch, in sequence:
 
 Read the planned build ID from the change spec and print `OneSpec build: <ID>` as a visible
-assistant line at the start of this invocation. Do not invent an ID.
+assistant line at the start of this invocation. Do not invent an ID. When the task supplies `redo: <n>`, print
+`OneSpec build: <ID> redo=<n>` instead; keep this identity across restarts.
+A redo repeats code work only. Skip every live step in the original plan, write nothing
+outside its worktree and temporary directories, and log each skipped live step in the
+Builder log as `event=skip reason=redo`.
 
 When the task supplies `terminal: <name>`, make the first Builder log line
 `event=start terminal=<name>` so the reviewing OnePlan can close this terminal.
