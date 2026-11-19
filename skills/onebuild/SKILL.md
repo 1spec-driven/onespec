@@ -153,7 +153,9 @@ for it before a retry. Apply this rule with both author-item and checkpoint-comm
 4. **Update status**  mark the current patch checkbox `[x]` in the build plan. Leave it unchecked if blocked.
 5. **Commit** in one atomic step. Copy the current patch's `<TAG><n>.<k>: <title>`
    verbatim from the change spec's build record as the commit subject; do not invent or
-   paraphrase its title. Put any implementation details in the commit body.
+   paraphrase its title. Put any implementation details and the patch's verification in its commit body.
+   Commit messages are the implementation record; do not duplicate them in the spec. The spec gets
+   no per-patch verification paragraph.
 
 Never batch multiple patches into one commit, and never let a patch span commits.
 
@@ -187,6 +189,16 @@ Each build record begins with a `Status:` line:
 - `Status: executed, pending author verification` — every patch is committed, but acceptance has a clause only the author can discharge
 - `Status: implemented <date> (commits <TAG><n>.*)`
 
+Each build record contains these parts in order:
+
+1. `Status:`
+2. Improvement
+3. Acceptance
+4. Author actions at completion
+5. Patches
+6. Builder log
+7. Review
+
 A patch is one coherent, verified change; inside a build it lands as exactly one commit named `<TAG><n>.<k>`, the same string as its commit subject. Patch numbers restart at 1 for each build.
 
 A finished change spec is a record of what was built, not a plan: plan from this layout, never from a finished spec. Retiring a change spec keeps its `Status:` lines.
@@ -197,19 +209,15 @@ A finished change spec is a record of what was built, not a plan: plan from this
 These steps complete the build. Patches committed with this section unfinished
 is a build not delivered.
 
-6. **Run acceptance once on the final tree.** A gate that ran while verifying a
-   patch is not this run: acceptance is one run over the committed head with
-   provenance pinned (tree sha, script sha, environment, host). Run it even when
-   every clause is covered by a gate — an empty per-build delta means the checks
-   live in the gate, not that the run is redundant. When the project's agent
-   instructions declare checkpoint commands (see `oneplan`), this run is the
-   build's accept command. It asks nothing: a step that needs an answer the
-   author has not recorded stops the run, and that stop is reported, never
-   answered or worked around.
-7. **Record the result in the change spec**: command, verdict, provenance,
-   per-check outcome. The raw log or JSON goes to a shared location, not the
-   repo; the record goes in the spec. Acceptance inherits the live/external
-   rule — green alone does not pass a live claim.
+6. **Run acceptance once on the final committed tree.** Pin command, head, tree, script sha,
+   environment and host. When the project's agent instructions declare checkpoint commands, use
+   its accept command unchanged: it asks nothing. An unanswered required action stops the run;
+   report it without answering or routing around it. Build-level verification beyond the patches'
+   runs only when the plan names it. No step re-runs a check that already ran on the same code.
+7. **Record final acceptance in the Builder log.** Write logfmt lines in the build's
+   `**Builder log.**`: command, head, tree, verdict, counts and evidence path, together with the
+   remaining provenance and per-check outcomes. Raw evidence stays outside the repository.
+   Acceptance inherits the live/external rule: green alone does not pass a live claim.
 8. **Name every live clause still open**, and what remains to observe it. A
    build whose live clause is unobserved is reported open, not complete.
 9. **Hand off author-only clauses.** An acceptance clause only the author can

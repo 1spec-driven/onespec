@@ -41,6 +41,16 @@ Each build record begins with a `Status:` line:
 - `Status: executed, pending author verification` — every patch is committed, but acceptance has a clause only the author can discharge
 - `Status: implemented <date> (commits <TAG><n>.*)`
 
+Each build record contains these parts in order:
+
+1. `Status:`
+2. Improvement
+3. Acceptance
+4. Author actions at completion
+5. Patches
+6. Builder log
+7. Review
+
 A patch is one coherent, verified change; inside a build it lands as exactly one commit named `<TAG><n>.<k>`, the same string as its commit subject. Patch numbers restart at 1 for each build.
 
 A finished change spec is a record of what was built, not a plan: plan from this layout, never from a finished spec. Retiring a change spec keeps its `Status:` lines.
@@ -175,7 +185,9 @@ Skip if this is the first build of the change spec. The previous build may have 
 - Check the commits against the build's planned patches by comparing each commit subject to the patch name literally; note drift.
 - Check that the previous build record has a valid `Status:` line and set it from what the record shows. Any of the four statuses the record layout lists is valid, including `planned, approved`. Flag a fully specified build record without a valid `Status:` line as a defect.
 - Check the previous build's "Author action required at completion" items. An outstanding one blocks the next build: present it instead of planning past it.
-- Run the build's acceptance check: its accept command when the project declares checkpoint commands. It asks nothing; the review questions wait for Step 4. The author has merged and released before the turn starts. Acceptance inherits the live/external rule: green suite alone does not pass a live claim — observe the real effect; missing or denied proof is a block, not a pass. Fix issues and re-verify until it passes, keeping all fixes **uncommitted**.
+- Inspect every later diff against the original evidence head and tree; reuse the recorded acceptance
+  when every later commit changes only the build record or a release's version, and record those commits;
+  re-run only otherwise. Use the build's accept command when the project declares checkpoint commands. It asks nothing; the review questions wait for Step 4. The author has merged and released before the turn starts. Acceptance inherits the live/external rule: green suite alone does not pass a live claim — observe the real effect; missing or denied proof is a block, not a pass. Fix issues and re-verify until it passes, keeping all fixes **uncommitted**.
 - For patches that claimed a live/external effect, confirm the record shows that effect was observed (not only a green suite or synthetic stand-in). A blocked live step that was marked done or skipped is drift.
 - For a live step added during review, apply Step 2's outside-repository assumption check
   and record what proved it before requesting authorization.
@@ -270,7 +282,7 @@ assessment now and print it with the plan and observed answer count at the check
   A script never substitutes for observing a live effect; Step 1's rule is not
   relaxed by this one.
 - Place each check of an external contract on the patch that introduces it;
-  final acceptance re-checks it, it does not discover it.
+  acceptance does not repeat a check that already ran on the same code.
 - Edit the acceptance harness during this turn. The per-build delta is part of
   the plan the checkpoint presents, not something execution improvises. With
   checkpoint commands, the harness defines the build's authorize, accept and
@@ -286,6 +298,10 @@ Write each author action and its `AUTHOR:` answer marker in the build record. Ba
 checkpoint; the plan contains no mid-build author actions. Preserve existing grants and answer conditions.
 
 ## Step 3: Plan the patches
+
+A patch definition carries its own verification, if any; acceptance does not restate it.
+Prefer durable tests or drills over one-time verification. Add build-level verification beyond
+the patches only when needed.
 
 Break the build into ordered atomic patches named `<TAG><n>.1…`, the same string their commit subjects carry. Re-plan until every patch is atomic and verifiable:
 
