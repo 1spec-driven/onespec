@@ -76,9 +76,41 @@ def validate_settings(settings: dict, location: Path) -> None:
         raise ValueError(f'settings must be a table in {location}')
     if settings.get('review', 'on-demand') not in ('always', 'on-demand', 'never'):
         raise ValueError(f'Unsupported review setting in {location}: {settings["review"]}')
-    executor = settings.get('executor', 'self')
-    if not isinstance(executor, str) or not executor.strip():
-        raise ValueError(f'Invalid executor setting in {location}')
+    builder_settings(settings, location)
+
+
+def builder_settings(settings: dict, location: Path) -> dict:
+    """Normalize the role setting within one precedence level."""
+    if 'builder' in settings and 'executor' in settings and settings['builder'] != settings['executor']:
+        raise ValueError(f'Conflicting OneSpec builder and executor settings in {location}')
+    selected = settings.get('builder', settings.get('executor', 'self'))
+    if not isinstance(selected, str) or not selected.strip():
+        raise ValueError(f'Invalid builder setting in {location}')
+    result = {key: value for key, value in settings.items() if key != 'executor'}
+    if 'builder' in settings or 'executor' in settings:
+        result['builder'] = selected
+    return result
+
+
+def builder_commands(data: dict, location: Path) -> dict:
+    """Combine current and legacy builder tables, rejecting ambiguous names."""
+    builders = data.get('builders', {})
+    executors = data.get('executors', {})
+    if not isinstance(builders, dict) or not isinstance(executors, dict):
+        raise ValueError(f'builders and executors must be tables in {location}')
+    duplicates = builders.keys() & executors.keys()
+    if duplicates:
+        names = ', '.join(sorted(duplicates))
+        raise ValueError(f'Names defined in both builders and executors in {location}: {names}')
+    return {**executors, **builders}
+
+
+def command_for_builder(data: dict, name: str, entry: object, location: Path) -> str:
+    section = 'builders' if name in data.get('builders', {}) else 'executors'
+    command = entry.get('command') if isinstance(entry, dict) else None
+    if not isinstance(command, str) or not command.strip():
+        raise ValueError(f'Missing {section}.{name}.command in {location}')
+    return command
 
 
 def launcher_words(template: str) -> list[str]:
@@ -97,22 +129,18 @@ def validate_system_config() -> tuple[Path, dict[str, str]]:
     try:
         settings = data.get('settings', {})
         validate_settings(settings, location)
-        table = data.get('executors', {})
-        if not isinstance(table, dict):
-            raise ValueError('executors must be a table')
+        table = builder_commands(data, location)
         resolved = {}
         for name, entry in table.items():
-            command = entry.get('command') if isinstance(entry, dict) else None
-            if not isinstance(command, str) or not command.strip():
-                raise ValueError(f'Missing executors.{name}.command')
+            command = command_for_builder(data, name, entry, location)
             program = command_words(command)[0]
             executable = shutil.which(program)
             if executable is None:
-                raise ValueError(f'Executor {name}: program {program!r} is not executable on PATH')
+                raise ValueError(f'Builder {name}: program {program!r} is not executable on PATH')
             resolved[name] = executable
-        selected = settings.get('executor', 'self')
+        selected = builder_settings(settings, location).get('builder', 'self')
         if selected != 'self' and selected not in table:
-            raise ValueError(f'Unknown executor {selected!r}')
+            raise ValueError(f'Unknown builder {selected!r}')
         if 'launcher' in data or table:
             launcher = data.get('launcher', {})
             template = launcher.get('command') if isinstance(launcher, dict) else None

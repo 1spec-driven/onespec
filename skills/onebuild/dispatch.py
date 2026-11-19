@@ -10,14 +10,14 @@ import uuid
 from pathlib import Path
 
 if __package__:
-    from .config import command_words as _words, launcher_words, read_config, validate_settings, wait_words
+    from .config import builder_commands, builder_settings, command_for_builder, command_words as _words, launcher_words, read_config, validate_settings, wait_words
 else:
     sys.dont_write_bytecode = True
     sys.path.insert(0, str(Path(__file__).resolve().parent))
-    from config import command_words as _words, launcher_words, read_config, validate_settings, wait_words
+    from config import builder_commands, builder_settings, command_for_builder, command_words as _words, launcher_words, read_config, validate_settings, wait_words
 
 _MAX_INPUT_BYTES = 1024 * 1024
-_KEYS = ('review', 'executor')
+_KEYS = ('review', 'builder')
 
 
 def _text(path: Path) -> str:
@@ -46,12 +46,12 @@ def _project_settings(cwd: Path) -> dict[str, str]:
             if not heading:
                 continue
             section = re.split(r'(?m)^#{1,2} ', text[heading.end():], maxsplit=1)[0]
-            for key, value in re.findall(r'(?m)^\s*(?:-\s*)?(review|executor):\s*([^\n]+)', section):
+            for key, value in re.findall(r'(?m)^\s*(?:-\s*)?(review|builder|executor):\s*([^\n]+)', section):
                 value = value.strip().strip('`')
                 if key in local and local[key] != value:
                     raise ValueError(f'Conflicting OneSpec {key} settings in {directory}; reconcile AGENTS.md and CLAUDE.md.')
                 local[key] = value
-        resolved.update(local)
+        resolved.update(builder_settings(local, directory))
     return resolved
 
 
@@ -68,48 +68,51 @@ def _build_id(spec: Path) -> str:
     return planned[0]
 
 
-def launch(spec: Path, *, skill: Path, executor: str | None = None, config: Path | None = None,
+def launch(spec: Path, *, skill: Path, builder: str | None = None, executor: str | None = None, config: Path | None = None,
            cwd: Path | None = None, name: str | None = None) -> dict[str, str]:
     cwd = Path.cwd() if cwd is None else cwd
     location, data = read_config(config)
-    settings = {'review': 'on-demand', 'executor': 'self'}
+    settings = {'review': 'on-demand', 'builder': 'self'}
     configured = data.get('settings', {})
     if not isinstance(configured, dict):
         raise ValueError(f'settings must be a table in {location}')
+    configured = builder_settings(configured, location)
     settings.update({key: configured[key] for key in _KEYS if key in configured})
     settings.update(_project_settings(cwd))
+    override = {}
+    if builder is not None:
+        override['builder'] = builder
     if executor is not None:
-        settings['executor'] = executor
+        override['executor'] = executor
+    settings.update(builder_settings(override, Path('invocation')))
     validate_settings(settings, location)
-    selected = settings['executor']
+    selected = settings['builder']
+    table = builder_commands(data, location)
     build = _build_id(spec)
     if selected == 'self':
-        return {'build': build, 'executor': 'self'}
-    table = data.get('executors', {})
-    if not isinstance(table, dict) or selected not in table:
-        raise ValueError(f'Unknown executor {selected!r} in {location}; configure executors.{selected}.command.')
+        return {'build': build, 'builder': 'self', 'executor': 'self'}
+    if selected not in table:
+        raise ValueError(f'Unknown builder {selected!r} in {location}; configure builders.{selected}.command.')
     entry = table[selected]
-    executor_command = entry.get('command') if isinstance(entry, dict) else None
+    builder_command = command_for_builder(data, selected, entry, location)
     launcher = data.get('launcher', {})
     template = launcher.get('command') if isinstance(launcher, dict) else None
-    if not isinstance(executor_command, str) or not executor_command.strip():
-        raise ValueError(f'Missing executors.{selected}.command in {location}')
     if not isinstance(template, str) or not template.strip():
-        raise ValueError(f'Missing launcher.command in {location}; no executor was started.')
+        raise ValueError(f'Missing launcher.command in {location}; no Builder was started.')
     words = launcher_words(template)
     if not skill.is_file():
         raise ValueError(f'Cannot find the onebuild skill: {skill}')
     name = name or 'onebuild-' + uuid.uuid4().hex[:12]
-    task = f'Execute build {build}: apply the onebuild skill at {json.dumps(str(skill.resolve()))} to the change spec {json.dumps(str(spec.resolve()))}.\nexecutor: self'
-    values = {'{name}': [name], '{cwd}': [str(cwd.resolve())], '{executor_command}': _words(executor_command), '{task}': [task]}
+    task = f'Execute build {build}: apply the onebuild skill at {json.dumps(str(skill.resolve()))} to the change spec {json.dumps(str(spec.resolve()))}.\nbuilder: self'
+    values = {'{name}': [name], '{cwd}': [str(cwd.resolve())], '{executor_command}': _words(builder_command), '{task}': [task]}
     argv = [argument for word in words for argument in values.get(word, [word])]
     try:
         result = subprocess.run(argv, cwd=cwd, timeout=30)
     except (OSError, subprocess.TimeoutExpired) as error:
-        raise RuntimeError(f'Executor launcher failed for {name}: {error}. A terminal may remain; inspect it before retrying.') from error
+        raise RuntimeError(f'Builder launcher failed for {name}: {error}. A terminal may remain; inspect it before retrying.') from error
     if result.returncode:
-        raise RuntimeError(f'Executor launcher exited with status {result.returncode} for {name}. Inspect its output and any remaining terminal before retrying.')
-    return {'build': build, 'executor': selected, 'terminal': name}
+        raise RuntimeError(f'Builder launcher exited with status {result.returncode} for {name}. Inspect its output and any remaining terminal before retrying.')
+    return {'build': build, 'builder': selected, 'executor': selected, 'terminal': name}
 
 
 def wait_terminal(name: str, seconds: float, *, config: Path | None = None) -> dict[str, str]:
@@ -154,7 +157,8 @@ def main() -> None:
     parser.add_argument('spec', type=Path, nargs='?')
     parser.add_argument('--wait', metavar='TERMINAL')
     parser.add_argument('--seconds', type=float, default=60)
-    parser.add_argument('--executor')
+    parser.add_argument('--builder')
+    parser.add_argument('--executor', help=argparse.SUPPRESS)
     parser.add_argument('--config', type=Path)
     parser.add_argument('--name')
     args = parser.parse_args()
@@ -166,7 +170,7 @@ def main() -> None:
         else:
             if args.spec is None:
                 parser.error('Pass a change spec or --wait TERMINAL.')
-            result = launch(args.spec, executor=args.executor, config=args.config, name=args.name,
+            result = launch(args.spec, builder=args.builder, executor=args.executor, config=args.config, name=args.name,
                             skill=Path(__file__).with_name('SKILL.md'))
     except (ValueError, RuntimeError, OSError) as error:
         print(f'onebuild: {error}', file=sys.stderr)

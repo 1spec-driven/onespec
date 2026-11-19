@@ -14,24 +14,26 @@ assistant line at the start of this invocation. Do not invent an ID.
 
 Resolve each key independently: invocation > project agent instructions > system config > default.
 Read a `## OneSpec settings` section in the project's `AGENTS.md` or `CLAUDE.md`, one key per
-line, for example `- review: always` and `- executor: muse`. Conflicting project declarations
+line, for example `- review: always` and `- builder: muse`. Conflicting project declarations
 are a visible configuration error; do not silently choose one.
 
 - `review: always | on-demand | never`, default `on-demand`: run the maintainability checklist
   on every review, only when requested, or never by default. An explicit `/oneplan review`
   forces it once regardless of the other settings.
-- `executor: self | <executor-table name>`, default `self`: select who executes `onebuild`.
-  OnePlan reads settings but does not dispatch an executor.
+- `builder: self | <builder-table name>`, default `self`: select who executes `onebuild`.
+  OnePlan reads settings but does not dispatch a Builder.
+
+Use `builder: <name>` as the invocation override; OneBuild passes it as `dispatch.py --builder <name>`.
 
 Read TOML from `$ONESPEC_CONFIG` when set. Otherwise read `onespec/config.toml` under the
 platform's standard user config directory: macOS `~/Library/Application Support`, Linux
 `$XDG_CONFIG_HOME` or `~/.config`, Windows `%APPDATA%`. Settings live in `[settings]`;
-`[executors.<name>]` supplies a `command`; `[launcher]` supplies its `command` template.
+`[builders.<name>]` supplies a `command`; `[launcher]` supplies its `command` template.
 Optional `[launcher] wait` observes a dispatched terminal using `{name}` once as a separate argument.
 Templates name a program first and run without a shell. Invalid templates fail before any command starts.
 A missing default file supplies defaults. An explicitly selected missing file, unreadable or
-invalid TOML, an unsupported review value or a malformed selected executor is a visible error.
-Read and validate the needed configuration before starting any executor. The skills run on
+invalid TOML, an unsupported review value or a malformed selected Builder is a visible error.
+Read and validate the needed configuration before starting any Builder. The skills run on
 hosts without the `onespec` command, so do not require that command to read these settings.
 
 
@@ -113,7 +115,7 @@ for it before a retry. Apply this rule with both author-item and checkpoint-comm
 
 
 
-0. **Resolve and dispatch** before implementing any patch. Resolve the selected executor using
+0. **Resolve and dispatch** before implementing any patch. Resolve the selected Builder using
    OneSpec settings without starting it. Before dispatching or executing, this invocation approves
    a build still awaiting its checkpoint: set `Status: planned, approved <date>` before the first
    patch, landing it with that patch's checkbox. Preserve existing grants and answer conditions.
@@ -121,22 +123,22 @@ for it before a retry. Apply this rule with both author-item and checkpoint-comm
    Run the bundled
    [dispatch helper](dispatch.py) with Python 3.13 or later, passing the change spec path.
    Resolve its path beside this `SKILL.md`; do not require an installed `onespec` command.
-   Pass an invocation's `executor: <name>` as `--executor <name>` (including `self`), and
+   Pass an invocation's `builder: <name>` as `--builder <name>` (including `self`), and
    otherwise let the helper resolve project and system settings. For example:
-   `python3 "<absolute skill directory>/dispatch.py" "<spec path>" --executor muse`.
-   Unknown executor or missing launcher is a visible error and starts nothing. Report any
+   `python3 "<absolute skill directory>/dispatch.py" "<spec path>" --builder muse`.
+   Unknown builder or missing launcher is a visible error and starts nothing. Report any
    helper error and stop; never fall back to self after a failed dispatch.
 
-   If the result says `executor: self`, continue below. Otherwise the helper starts the
-   selected executor through the configured launcher with a task naming this `onebuild`
-   by absolute path, the change spec and build ID, and `executor: self` to prevent a loop.
+   If the result says `builder: self`, continue below. Otherwise the helper starts the
+   selected Builder through the configured launcher with a task naming this `onebuild`
+   by absolute path, the change spec and build ID, and `builder: self` to prevent a loop.
    After reporting the terminal name, follow Terminal hand-off. **Stop this invocation** if
    background resumption is unavailable, after saying you are not watching. Do not implement the
    delegated build; the Planner reads its section and commits, then relaunches on progress or
    raises the issue with the author. Projects with checkpoint commands keep their existing channel.
 
    The launcher is an argument template, not a shell expression. Each of `{name}`, `{cwd}`,
-   `{executor_command}` and `{task}` must occur once as a separate argument. The executor
+   `{executor_command}` and `{task}` must occur once as a separate argument. The Builder
    command expands to program arguments; the task stays one literal argument. Use a wrapper
    script for shell logic. Launcher output is visible. A failed or timed-out launcher can
    leave a terminal behind: inspect its reported name and output before retrying; a cleanup

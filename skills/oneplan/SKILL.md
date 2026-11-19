@@ -64,24 +64,26 @@ One cycle turn covers Steps 1–3 below and ends at the author checkpoint. Execu
 
 Resolve each key independently: invocation > project agent instructions > system config > default.
 Read a `## OneSpec settings` section in the project's `AGENTS.md` or `CLAUDE.md`, one key per
-line, for example `- review: always` and `- executor: muse`. Conflicting project declarations
+line, for example `- review: always` and `- builder: muse`. Conflicting project declarations
 are a visible configuration error; do not silently choose one.
 
 - `review: always | on-demand | never`, default `on-demand`: run the maintainability checklist
   on every review, only when requested, or never by default. An explicit `/oneplan review`
   forces it once regardless of the other settings.
-- `executor: self | <executor-table name>`, default `self`: select who executes `onebuild`.
-  OnePlan reads settings but does not dispatch an executor.
+- `builder: self | <builder-table name>`, default `self`: select who executes `onebuild`.
+  OnePlan reads settings but does not dispatch a Builder.
+
+Use `builder: <name>` as the invocation override; OneBuild passes it as `dispatch.py --builder <name>`.
 
 Read TOML from `$ONESPEC_CONFIG` when set. Otherwise read `onespec/config.toml` under the
 platform's standard user config directory: macOS `~/Library/Application Support`, Linux
 `$XDG_CONFIG_HOME` or `~/.config`, Windows `%APPDATA%`. Settings live in `[settings]`;
-`[executors.<name>]` supplies a `command`; `[launcher]` supplies its `command` template.
+`[builders.<name>]` supplies a `command`; `[launcher]` supplies its `command` template.
 Optional `[launcher] wait` observes a dispatched terminal using `{name}` once as a separate argument.
 Templates name a program first and run without a shell. Invalid templates fail before any command starts.
 A missing default file supplies defaults. An explicitly selected missing file, unreadable or
-invalid TOML, an unsupported review value or a malformed selected executor is a visible error.
-Read and validate the needed configuration before starting any executor. The skills run on
+invalid TOML, an unsupported review value or a malformed selected Builder is a visible error.
+Read and validate the needed configuration before starting any Builder. The skills run on
 hosts without the `onespec` command, so do not require that command to read these settings.
 
 
@@ -168,7 +170,7 @@ for it before a retry. Apply this rule with both author-item and checkpoint-comm
 Only for projects using checkpoint commands: a project may declare checkpoint commands in its agent instructions (`AGENTS.md`, `CLAUDE.md`), one per role, with `<tag>` standing for the build tag:
 
 - **authorize**: asks the author to authorize the build's costly or outward actions (pushes, paid runs, workflow dispatches) and records the answers. Run at Step 4, once the author approves the plan, in the same sitting as the previous build's review.
-- **accept**: gathers the build's evidence (gates on the committed head, observed live effects) and asks nothing. The executor runs it at the end of execution; a step that needs an answer the author has not recorded stops it.
+- **accept**: gathers the build's evidence (gates on the committed head, observed live effects) and asks nothing. The Builder runs it at the end of execution; a step that needs an answer the author has not recorded stops it.
 - **review**: runs accept, then asks the author's verification questions about the recorded evidence. Run at Step 4 of the next cycle, before authorize, in the same sitting.
 
 For projects using checkpoint commands, all author answers are given at a checkpoint, never mid-execution: the author intervenes once per cycle, in one sitting at Step 4 that runs the previous build's review and the new build's authorize back to back. The author's own operations that follow a build, such as the merge and the release, happen before the cycle turn starts. Start authorize and review where the author can answer them, such as a terminal tab the author types in; never answer them on the author's behalf. For all other projects, use the shared Author checkpoint protocol.
@@ -201,7 +203,7 @@ Read the installed OneSpec version (the adjacent `onespec/VERSION` when availabl
 reviewing model from host logs. State `unknown` when either cannot be observed; never guess
 the model from memory or its own claimed identity. A required version that cannot be observed
 cannot form a valid keyed report: state the missing evidence in the human summary. An unknown
-host model can use `model=unknown`. Executor identity belongs to telemetry's host-log join and
+host model can use `model=unknown`. Builder identity belongs to telemetry's host-log join and
 is not a field in the report lines.
 
 
@@ -278,7 +280,7 @@ assessment now and print it with the plan and observed answer count at the check
   beside it. The per-build delta carries only what no tier reaches; an empty
   delta is a good result, a duplicated one is not.
 - Name the clauses a script cannot reproduce — live and external effects — in
-  the harness itself, so the executor records them rather than discovers them.
+  the harness itself, so the Builder records them rather than discovers them.
   A script never substitutes for observing a live effect; Step 1's rule is not
   relaxed by this one.
 - Place each check of an external contract on the patch that introduces it;
@@ -338,13 +340,13 @@ Use integer scores with these fixed anchors; external systems mutated is a non-n
   10 a re-architecture.
 
 A redo uses the same plan and complexity estimate. Preserve uncertainty rather than inventing
-facts about external systems. Do not put the executor's identity into this line.
+facts about external systems. Do not put the Builder's identity into this line.
 
 ## Step 4: Author checkpoint
 
 Make proposed changes to the change spec: append the new build record after the existing ones, with `Status: planned, awaiting author checkpoint`; the backlog stays last. When the author approves the plan, set `Status: planned, approved <date>`, then, when the project declares checkpoint commands, start one terminal tab for the author that runs the previous build's review and then the new build's authorize, so the author answers everything in one sitting. A failed review answer ends the sitting: rework the plan before asking for authorization. For other projects, read the change spec's author answers at this checkpoint, resolve unclear
 intent with the author and preserve their conditions. Do not write a separate log or watch the author.
-Keep the plan reviewable in the change spec and chat. After approval, start the named executor through
+Keep the plan reviewable in the change spec and chat. After approval, start the named Builder through
 OneBuild or let the author invoke it directly; follow the terminal hand-off when delegated.
 
 Present in one message: 

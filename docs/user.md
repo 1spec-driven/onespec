@@ -305,20 +305,20 @@ findings separately from acceptance fixes so scoring does not widen the build's 
 Invocation settings override project instructions, then the system TOML config, then defaults.
 The config is `$ONESPEC_CONFIG`, or `onespec/config.toml` in the platform user-config directory:
 macOS `~/Library/Application Support`, Linux `$XDG_CONFIG_HOME` or `~/.config`, Windows `%APPDATA%`.
-A missing default config uses the defaults. `executor` defaults to `self`; executor dispatch is
+A missing default config uses the defaults. `builder` defaults to `self`; Builder dispatch is
 part of `onebuild`. Reviewers report the observed host model and shared OneSpec version, or
 `unknown` when those cannot be observed.
 
 Onereview also applies the core and project maintainability checks. Findings name a check,
 severity and source location. It stays read-only. Standalone build reviews can emit a score;
-when OnePlan calls it, findings feed the planner's single combined assessment. A maintainability
+when OnePlan calls it, findings feed the Planner's single combined assessment. A maintainability
 assessment does not certify acceptance that the review did not run.
 
-## Executor dispatch
+## Builder dispatch
 
-OneBuild prints `OneSpec build: <ID>` at startup. Use `executor: self` to execute here (the
-default), or an executor name to open a terminal through the configured launcher. The launched
-task receives the installed OneBuild path, change spec and build ID, with `executor: self`
+OneBuild prints `OneSpec build: <ID>` at startup. Use `builder: self` to execute here (the
+default), or a Builder name to open a terminal through the configured launcher. The launched
+task receives the installed OneBuild path, change spec and build ID, with `builder: self`
 so it executes rather than dispatching again. The dispatching invocation reports the terminal
 name and starts a bounded background watch when supported. It says when it cannot watch;
 the next OnePlan reviews the result.
@@ -326,7 +326,7 @@ the next OnePlan reviews the result.
 For example, add this to the system TOML config:
 
 ```toml
-[executors.muse]
+[builders.muse]
 command = "muse"
 
 [launcher]
@@ -337,7 +337,7 @@ Each placeholder must be a separate argument and appear exactly once. Commands a
 into arguments without a shell; the task remains one literal argument. Quote paths with
 spaces and use a wrapper script for shell expressions. The bundled `dispatch.py` helper
 requires Python 3.13 but does not require the OneSpec tool to be installed. An unknown
-executor, invalid config or missing launcher reports an error before starting anything.
+builder, invalid config or missing launcher reports an error before starting anything.
 If the launcher fails or times out, inspect its output and reported terminal name before
 retrying: it may have started a terminal before failing.
 
@@ -360,7 +360,7 @@ failures name the terminal and leave it available for inspection with `hc read <
 
 ## Local telemetry setup
 
-Run `onespec tele setup` to validate the system config and each executor program on PATH,
+Run `onespec tele setup` to validate the system config and each Builder program on PATH,
 then configure Claude Code's quota status line. Settings use `$CLAUDE_CONFIG_DIR/settings.json`
 or `~/.claude/settings.json`. Setup preserves other keys and an existing telemetry command;
 it refuses a different status line or invalid settings before changing them. The command uses

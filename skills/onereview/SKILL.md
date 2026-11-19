@@ -128,7 +128,7 @@ If the project has no change specs, omit the section.
 ### Maintainability assessment
 
 Read [the maintainability checklist](maintainability.md). For an identified build,
-review the entire `<ID>.*` diff, including executor-written code that a later review fixed;
+review the entire `<ID>.*` diff, including Builder-written code that a later review fixed;
 exclude generated, vendored and lock files. Apply every core check and the project's own agent
 rules, counting the groups separately. Name each check, severity, `file:line` and a one-line
 explanation. Remain read-only: present findings to the author or caller, including findings
@@ -146,7 +146,7 @@ Read the installed OneSpec version (the adjacent `onespec/VERSION` when availabl
 reviewing model from host logs. State `unknown` when either cannot be observed; never guess
 the model from memory or its own claimed identity. A required version that cannot be observed
 cannot form a valid keyed report: state the missing evidence in the human summary. An unknown
-host model can use `model=unknown`. Executor identity belongs to telemetry's host-log join and
+host model can use `model=unknown`. Builder identity belongs to telemetry's host-log join and
 is not a field in the report lines.
 
 
