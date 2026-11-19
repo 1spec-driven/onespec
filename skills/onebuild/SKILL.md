@@ -34,6 +34,10 @@ platform's standard user config directory: macOS `~/Library/Application Support`
 `[builders.<name>]` supplies a `command`; `[launcher]` supplies its `command` template.
 Optional `[launcher] wait` observes a dispatched terminal using `{name}` once as a separate argument.
 Optional `[launcher] close` closes it after review, also using `{name}` once as a separate argument.
+Optional `[launcher] which` checks Builder programs in the launcher's environment, with `{program}`
+once as a separate argument (for example `hc exec which {program}`). Setup and dispatch report
+that environment; a failed or empty lookup stops before starting a Builder. Without it, they
+check the current `PATH` and report that fallback.
 Templates name a program first and run without a shell. Invalid templates fail before any command starts.
 A missing default file supplies defaults. An explicitly selected missing file, unreadable or
 invalid TOML, an unsupported review value or a malformed selected Builder is a visible error.

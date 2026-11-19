@@ -3,11 +3,19 @@
 import os
 import shlex
 import shutil
+import subprocess
 import sys
 import tomllib
+from dataclasses import dataclass
 from pathlib import Path
 
 _MAX_CONFIG_BYTES = 1024 * 1024
+
+
+@dataclass(frozen=True)
+class BuilderProgram:
+    executable: str
+    environment: str
 
 
 def config_path(home: Path | None = None) -> Path:
@@ -32,7 +40,7 @@ def read_config(path: Path | None = None) -> tuple[Path, dict]:
         if len(data) > _MAX_CONFIG_BYTES:
             raise ValueError('configuration exceeds 1 MiB')
         parsed = tomllib.loads(data.decode('utf-8'))
-        validate_wait_config(parsed)
+        validate_launcher_config(parsed)
         return location, parsed
     except FileNotFoundError as error:
         if not explicit:
@@ -123,7 +131,28 @@ def launcher_words(template: str) -> list[str]:
     return words
 
 
-def validate_system_config() -> tuple[Path, dict[str, str]]:
+def resolve_builder_program(data: dict, name: str, command: str) -> BuilderProgram:
+    program = command_words(command)[0]
+    template = data.get('launcher', {}).get('which')
+    if template is None:
+        executable = shutil.which(program)
+        if executable is None:
+            raise ValueError(f'Builder {name}: program {program!r} is not executable on current PATH.')
+        return BuilderProgram(executable, 'current PATH')
+    argv = [program if word == '{program}' else word for word in which_words(template)]
+    try:
+        result = subprocess.run(argv, capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.TimeoutExpired) as error:
+        raise ValueError(f'Builder {name}: cannot check program {program!r} through launcher.which: {error}') from error
+    if result.returncode:
+        raise ValueError(f'Builder {name}: launcher.which failed for program {program!r} with status {result.returncode}: {result.stderr.strip()}')
+    executable = result.stdout.strip()
+    if not executable:
+        raise ValueError(f'Builder {name}: launcher.which returned no executable for program {program!r}.')
+    return BuilderProgram(executable, 'launcher.which')
+
+
+def validate_system_config() -> tuple[Path, dict[str, BuilderProgram]]:
     """Validate setup inputs before writing settings or registering jobs."""
     location, data = read_config()
     try:
@@ -133,11 +162,7 @@ def validate_system_config() -> tuple[Path, dict[str, str]]:
         resolved = {}
         for name, entry in table.items():
             command = command_for_builder(data, name, entry, location)
-            program = command_words(command)[0]
-            executable = shutil.which(program)
-            if executable is None:
-                raise ValueError(f'Builder {name}: program {program!r} is not executable on PATH')
-            resolved[name] = executable
+            resolved[name] = resolve_builder_program(data, name, command)
         selected = builder_settings(settings, location).get('builder', 'self')
         if selected != 'self' and selected not in table:
             raise ValueError(f'Unknown builder {selected!r}')
@@ -171,7 +196,11 @@ def close_words(template: str) -> list[str]:
     return _single_placeholder(template, '{name}', 'launcher.close')
 
 
-def validate_wait_config(data: dict) -> None:
+def which_words(template: str) -> list[str]:
+    return _single_placeholder(template, '{program}', 'launcher.which')
+
+
+def validate_launcher_config(data: dict) -> None:
     settings = data.get('settings', {})
     if not isinstance(settings, dict):
         raise ValueError('settings must be a table')
@@ -182,3 +211,5 @@ def validate_wait_config(data: dict) -> None:
         wait_words(launcher['wait'])
     if 'close' in launcher:
         close_words(launcher['close'])
+    if 'which' in launcher:
+        which_words(launcher['which'])

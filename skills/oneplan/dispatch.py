@@ -10,11 +10,11 @@ import uuid
 from pathlib import Path
 
 if __package__:
-    from .config import builder_commands, builder_settings, close_words, command_for_builder, command_words as _words, launcher_words, read_config, validate_settings, wait_words
+    from .config import builder_commands, builder_settings, close_words, command_for_builder, command_words as _words, launcher_words, read_config, resolve_builder_program, validate_settings, wait_words
 else:
     sys.dont_write_bytecode = True
     sys.path.insert(0, str(Path(__file__).resolve().parent))
-    from config import builder_commands, builder_settings, close_words, command_for_builder, command_words as _words, launcher_words, read_config, validate_settings, wait_words
+    from config import builder_commands, builder_settings, close_words, command_for_builder, command_words as _words, launcher_words, read_config, resolve_builder_program, validate_settings, wait_words
 
 _MAX_INPUT_BYTES = 1024 * 1024
 _KEYS = ('review', 'builder')
@@ -102,6 +102,7 @@ def launch(spec: Path, *, skill: Path, builder: str | None = None, executor: str
     words = launcher_words(template)
     if not skill.is_file():
         raise ValueError(f'Cannot find the onebuild skill: {skill}')
+    program = resolve_builder_program(data, selected, builder_command)
     name = name or 'onebuild-' + uuid.uuid4().hex[:12]
     task = f'Execute build {build}: apply the onebuild skill at {json.dumps(str(skill.resolve()))} to the change spec {json.dumps(str(spec.resolve()))}.\nbuilder: self\nterminal: {name}'
     values = {'{name}': [name], '{cwd}': [str(cwd.resolve())], '{executor_command}': _words(builder_command), '{task}': [task]}
@@ -112,7 +113,8 @@ def launch(spec: Path, *, skill: Path, builder: str | None = None, executor: str
         raise RuntimeError(f'Builder launcher failed for {name}: {error}. A terminal may remain; inspect it before retrying.') from error
     if result.returncode:
         raise RuntimeError(f'Builder launcher exited with status {result.returncode} for {name}. Inspect its output and any remaining terminal before retrying.')
-    return {'build': build, 'builder': selected, 'executor': selected, 'terminal': name}
+    return {'build': build, 'builder': selected, 'executor': selected, 'terminal': name,
+            'program': program.executable, 'environment': program.environment}
 
 
 def wait_terminal(name: str, seconds: float, *, config: Path | None = None) -> dict[str, str]:
