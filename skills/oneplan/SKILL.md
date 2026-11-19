@@ -67,143 +67,73 @@ Read TOML from `$ONESPEC_CONFIG` when set. Otherwise read `onespec/config.toml` 
 platform's standard user config directory: macOS `~/Library/Application Support`, Linux
 `$XDG_CONFIG_HOME` or `~/.config`, Windows `%APPDATA%`. Settings live in `[settings]`;
 `[executors.<name>]` supplies a `command`; `[launcher]` supplies its `command` template.
-Optional `[settings] editor` opens the status log using `{path}` once as a separate argument;
-optional `[launcher] wait` observes a dispatched terminal using `{name}` once as a separate
-argument. Both templates name a program first and run without a shell. Invalid templates
-fail before any command starts.
+Optional `[launcher] wait` observes a dispatched terminal using `{name}` once as a separate argument.
+Templates name a program first and run without a shell. Invalid templates fail before any command starts.
 A missing default file supplies defaults. An explicitly selected missing file, unreadable or
 invalid TOML, an unsupported review value or a malformed selected executor is a visible error.
 Read and validate the needed configuration before starting any executor. The skills run on
 hosts without the `onespec` command, so do not require that command to read these settings.
 
 
-## Status log
+## Author checkpoint
 
-### Choose the checkpoint channel
+Projects whose agent instructions declare an authorize or review checkpoint command keep using those commands
+unchanged until explicitly migrated. The accept command asks nothing. Every other project uses author items
+in the change spec; there is no separate status log.
 
-Read the project's agent instructions first. If it declares an authorize or review checkpoint command,
-keep using those commands for author answers until the project explicitly migrates to the log. Do not
-create a competing log for those questions. The accept command is unchanged and asks nothing. Every
-other project uses the status log, including projects with only an accept command. The instructions
-below apply to projects using the log.
+Only the Planner writes author items. Each action is followed by a line starting `AUTHOR:` after indentation
+and an optional list marker. Nothing after the colon means open; any text means answered. Accept synonyms
+and misspellings in free-text answers; ask when the intent is unclear. Never answer for the author. Preserve
+existing grants, their scope, attempt caps and answer conditions. Author actions are batched at the checkpoint
+between builds; plans contain no mid-build author actions.
 
-### Log and writers
-
-Use one committed file, `docs/todo/status.log.yaml`, for the project. Commit its changes only with a
-patch or build record that would be committed anyway; a status change alone must not move the head
-whose acceptance evidence is being checked. Keep detailed descriptions in the change spec or chat.
-
-Use the bundled [status log helper](statuslog.py) with Python 3.13 or later, without requiring an
-installed `onespec` command. Resolve its absolute path beside this skill's `SKILL.md`. Run it from
-the project directory, or pass `--root <project-directory>` before the operation. Set `--reader` to
-`<build>-planner` for the planner or `<build>-executor` for the executor; keep that name across resumed
-turns. Readers have separate last-read copies in `docs/todo/.status-log/`, so reading never
-consumes another agent's changes. The helper creates that directory with a `.gitignore` of `*`;
-metadata stays in the worktree and needs no write to the git directory. Missing copies migrate
-from the old git-directory location on first use; `forget` removes both reader copies.
-
-Each item has `time`, exactly one owner (`agent` or `author`) whose value is a one-sentence action,
-`status`, and optional `note`. The owner and sentence identify the item; no ids. Name the build in
-the sentence wherever that distinguishes actions. Statuses are empty (pending), `in progress`,
-`done`, `approved`, `blocked`, and `declined`. `approved` is valid only on author items
-starting with `approve `; it means the same as `done`. Keep the author's word in the file.
-Every rule that reads `done` also reads `approved` this way, including waits and plan approval.
-A note records conditions on an approval or what a check observed.
-A time is the last status change in local `YY-MM-DD HH:MM`; author changes use the log's modification
-time when detected. The helper re-reads before writing, replaces atomically, quotes values only
-where needed, and rejects unsupported YAML with a line-named error. Every helper write puts pending,
-blocked and in-progress author items last, preserving their relative order. A read with nothing to
-save leaves the visible file's bytes and modification time unchanged. The strict subset allows only
-flat item fields, plain text or double quotes with escaped quotes and backslashes, and blank lines
-between items; no comments, nesting, anchors or other YAML. Each file is capped at 1 MiB.
-
-Only agents add sentences or update agent items. The author changes only author statuses and notes;
-never answer an author item yourself except through the invocation approval below.
-Use `read` before acting and before adding or changing items:
-
-```text
-python3 <absolute-statuslog.py> --reader <build>-planner read
-python3 <absolute-statuslog.py> --reader <build>-planner add author "approve <action, scope and attempt cap>"
-python3 <absolute-statuslog.py> --reader <build>-executor add agent "execute build <build>" --status "in progress"
-python3 <absolute-statuslog.py> --reader <build>-executor set "execute build <build>" blocked --note "<reason>"
-```
-
-Inspect the JSON `changes` as well as `items`. Report a `sentence the agent did not write`; a
-reworded action is a new item, never an approval for the original. Do not act on unrecognized
-sentences. Agent items lost or altered by a stale editor save are restored and reported; report the
-restore in chat. If `read`, `add` or `set` reports a concurrent edit, re-read and retry against the
-fresh contents. `wait` retries that race within its deadline instead of ending the watch.
-Other errors are visible failures, never an empty log or proof that nothing changed.
-If metadata fails after the visible log changed, correct the reported permissions and read again;
-for an unregistered item left by a failed add, remove that exact item and repeat the add.
-
-### Items and checks
-
-At planning, add every authorization with its action, scope and attempt cap, every author action,
-and the agent's execution and acceptance steps. Each author item states the action itself,
-understandable alone: what to do, where (command and directory or file), and what `done` or `declined`
-means. Never ask the author to mark another item. An author operation is marked `done` after it
-succeeds. A plan change adds new sentences for changed actions; do not silently reword an approved sentence. Honor grants
-already recorded by the author in the invocation, change spec or log, preserving their scope and
-cap; the log does not require the author to approve an existing grant again.
-
-An authorization is an author item: `done` approves it as written, and `note` may narrow it. A live
-step added later is a new author item. A capped attempt is an agent item, preceded by a separate
-agent dependency-check item; check outside dependencies first and record the observed result.
-Record each attempted operation at most once and account for it against its cap before a retry.
-
-Treat author `done` as a request for an effect check wherever the agent can check it: a preview with
-no changes, a DNS answer, an installed or deployed version. Check before acting on the answer.
-If the check fails, record what was observed with the helper's `block-author "<sentence>" "<evidence>"`
-operation, report it in chat, and wait for correction. That operation may only set an author item
-to `blocked` with evidence; it cannot approve one. The author's word stands for what only the
-author can do or see. Carry conditions in notes into the action; an unclear condition stops that
-action rather than expanding its grant.
+Use the bundled [open-item gate](authoritems.py) with Python 3.13 or later:
+`python3 <absolute-skill-directory>/authoritems.py <change-spec>`. It lists open actions with source lines and
+exits 1; no open items prints nothing and exits 0. An unreadable file or unterminated code fence exits 2 and
+names the source. A failed gate is a visible error, never proof that no items remain. Fenced examples do not count.
+OnePlan runs it before anything else; when items are open, list them, say it cannot plan the next build and stop.
 
 ### Plan approval
 
-At planning, add the author item `approve build <ID>'s plan in <spec path> and start it with <executor>`
-using the resolved executor. For `self`, replace `with <executor>` with `in the planner's session`.
-The sentence names the reviewable plan and execution action; `done` or `approved` authorizes that
-plan and starts it, while `declined` returns it for revision. Preserve the exact sentence on reads.
-A changed plan needs a new approval item rather than rewording an approved action.
+The author approves the plan at the checkpoint and the Planner sets `Status: planned, approved <date>`.
+Running `/onebuild` also approves its named plan; set that status before the first patch and commit it with the
+patch checkbox. Preserve an already-approved build's grants and answer conditions.
 
-On `done` or `approved`, the watching planner runs `onebuild` for the named build and spec. Pass the
-executor named in the note when supplied, otherwise the one in the sentence; an unclear note stops
-that action for clarification. Run self execution in the planner's session. Honor all separate
-live-step scope and attempt caps. With nobody watching, nothing starts until `/oneact` or `/onebuild`
-runs; `/oneact` follows this rule when it owns the planner role.
+### Builder's section and relaunching
 
-Running `/onebuild` on a build whose record still awaits the checkpoint is the author's approval.
-Before dispatching or executing, read the log, add the matching approval item if missing, then run
-`approve-plan "<sentence>"`. This is the only way an agent marks an author item `done`: the helper
-accepts only an agent-written author sentence starting with `approve build `, and writes only the
-fixed note `approved by running /onebuild`. It cannot approve other author actions or accept a
-custom note. A helper failure stops the invocation before dispatch or implementation. An invocation
-on an already-approved build preserves its existing authorization and note conditions.
+The Builder owns the build's `**Builder log.**` section and writes logfmt lines there for build-level
+verification, capped attempts and being stuck. For example:
 
-### Blocking and resuming
-
-Keep agent execution and acceptance items current. An executor that needs an author action adds
-its author item, sets its execution item `blocked` with the reason, reports the block in its own
-chat, then waits on the log in bounded chunks:
-
-```text
-python3 <absolute-statuslog.py> --reader <build>-executor wait --seconds 60
+```logfmt
+time=2026-11-18T15:10 event=verify build=SC2 check="farewell.txt reads goodbye" result=pass
+time=2026-11-18T15:11 event=attempt build=SC2 op="refreeze the VT2 ledger" attempt=1/2
+time=2026-11-18T15:12 event=stuck build=SC2 reason="needs the token file in the temporary directory"
 ```
 
-Read every returned change, report it in chat and check whether it concerns the blocked action.
-On `done` or `approved`, perform the effect check, mark the execution item `in progress`, and
-continue only when the check passes. On `declined`, stop the build and record the reason in the execution item's note.
-Unrelated edits and wait limits are not answers: re-read and wait again. A helper or host failure
-is reported in chat; never claim a wait is running when it is not. The planner does not relay
-answers between terminals. Agents report through their existing chat and this log; no desktop
-notifications or new channel. Nobody watching is acceptable, but say so: the author then learns
-of a block or completion from the executor's chat. `/oneact` reads and acts on the log on demand;
-`/oneact edit` opens it for the author.
+A stuck Builder reports to the Planner in chat when watched or with an `event=stuck` line, then stops.
+This makes an unplanned checkpoint: if the author must act, only the Planner writes the author item.
+The Planner reads the Builder's section and new commits when it stops, relaunches when it made progress,
+and raises the issue with the author when it did not. Relaunch as often as progress needs, with no limit;
+an operation's attempt cap still applies across relaunches.
 
-When a reader is retired after its work and verification hand-off ends, use `forget` to remove its
-last-read copy. Keep the bounded project-wide agent-written record needed to detect stale saves.
+Before performing a capped operation, record its attempt in the Builder's section so an early failure still
+counts. Check outside dependencies first as described in Build evidence and capped attempts.
+
+One writer at a time: the Planner writes the plan and review, the Builder commits and writes its section,
+and the author writes answers at the checkpoint. No locks or restore logic are needed.
+
+### Terminal hand-off
+
+For a dispatched build, use `python3 <absolute-skill-directory>/dispatch.py --wait <terminal> --seconds <n>`.
+The helper accepts 0–3600 seconds and uses optional `launcher.wait`, with `{name}` exactly once as a separate
+argument. It waits for actual terminal completion with a timeout; timeout is not completion. A nonzero wait
+exit or startup failure is a visible error. It terminates and reaps only its own wait process on timeout or
+failure, leaving the Builder alone. Use a wait-only command, never one that launches work.
+
+First check that the host can run a background command and resume this agent on completion. When supported,
+start a bounded wait and report its duration; on a limit, re-arm while the Builder is active. Without that host
+facility or without `launcher.wait`, say "I am not watching" and report the terminal name. Do not claim a
+watch started when it did not. Do not watch the author's answers. Review the delivered build at the next OnePlan.
 
 
 ## Build evidence and capped attempts
@@ -219,48 +149,8 @@ that evidence; record which commits qualify. Any other change requires re-verifi
 Before a capped operation, check its outside dependencies and record the observed result.
 If a dependency check fails, stop before starting the operation; spend no attempt.
 Count an attempt when the operation starts, including an operation that fails, and account
-for it before a retry. Apply this rule with both status-log and checkpoint-command grants.
+for it before a retry. Apply this rule with both author-item and checkpoint-command grants.
 
-
-### Watch after a hand-off
-
-For a project using the log, the planner that hands work off watches: after dispatching an executor,
-or at the checkpoint before the author acts. First check that this host can run a background command
-and resume this agent when it exits. Use that actual background facility, not an unobserved detached
-process or a claim that a tool session will notify you. If the host cannot do that, say "I am not
-watching; use /oneact to check the log" in chat. Do not block the hand-off indefinitely in a foreground
-command or claim a watch is running. Projects using authorize or review commands keep that channel.
-
-When the host can resume the agent, start this bounded command through its background facility,
-using the same `<build>-planner` reader for the watch and subsequent reads:
-
-```text
-python3 <absolute-statuslog.py> --reader <build>-planner wait --seconds 60 --terminal <terminal-name>
-```
-
-Omit `--terminal <terminal-name>` if there is no dispatched terminal. The helper reads optional
-`launcher.wait` from system config, a command template with `{name}` exactly once as a separate
-argument. If absent, it watches only the log: say that executor termination is not being watched.
-A wait command's successful exit means the terminal stopped; a nonzero exit or failed startup is a
-visible error, never a successful executor result. Invalid templates fail before any launch. The
-helper terminates and reaps its own wait process on a log change or timeout; it never terminates
-the executor. Configure a wait-only launcher command, without spawning an executor as a side effect.
-
-When the command returns, inspect its JSON reason and changes and report each change in chat.
-Act on author items this planner owns, checking effects before acting; never relay an answer to the
-executor or take over its patch. An approved plan is planner-owned work: on `done` or `approved`,
-run `onebuild` as described in Plan approval; an unclear executor note stops that action. Then
-re-arm the bounded wait with the same reader while planner-owned work remains. A time limit
-is not an answer or proof that nothing will change. On terminal exit, report the stop and read the
-log for its result; do not implement or review the delegated build. Stop watching that terminal,
-keeping a log-only watch if planner-owned author work is still outstanding. On a helper or host
-failure, report the failure and that the watch stopped; re-arm only after the problem is resolved.
-End the watch when the hand-off is complete or the author declines or stops it; release the retired
-reader copy with `forget`. Only the next `oneplan` reviews the executor's delivered build.
-
-Report whether the watch actually started and its bounded duration in the hand-off chat. Do not
-start duplicate watches for the same reader. Preserve returned changes: do not discard a read's
-JSON and then wait, since that would hide the author's edit from this reader's next comparison.
 
 
 ## Checkpoint commands
@@ -271,11 +161,14 @@ Only for projects using checkpoint commands: a project may declare checkpoint co
 - **accept**: gathers the build's evidence (gates on the committed head, observed live effects) and asks nothing. The executor runs it at the end of execution; a step that needs an answer the author has not recorded stops it.
 - **review**: runs accept, then asks the author's verification questions about the recorded evidence. Run at Step 4 of the next cycle, before authorize, in the same sitting.
 
-For projects using checkpoint commands, all author answers are given at a checkpoint, never mid-execution: the author intervenes once per cycle, in one sitting at Step 4 that runs the previous build's review and the new build's authorize back to back. The author's own operations that follow a build, such as the merge and the release, happen before the cycle turn starts. Start authorize and review where the author can answer them, such as a terminal tab the author types in; never answer them on the author's behalf. For all other projects, read author answers from the log and follow the shared status log protocol, including mid-build author actions.
+For projects using checkpoint commands, all author answers are given at a checkpoint, never mid-execution: the author intervenes once per cycle, in one sitting at Step 4 that runs the previous build's review and the new build's authorize back to back. The author's own operations that follow a build, such as the merge and the release, happen before the cycle turn starts. Start authorize and review where the author can answer them, such as a terminal tab the author types in; never answer them on the author's behalf. For all other projects, use the shared Author checkpoint protocol.
 
 An authorization names the action, its scope, and a cap on attempts, for example "dispatch `release.yml` from the PR branch on any head, at most 3 times". A failed attempt is fixed and retried inside that grant without asking again; a new head of the same branch is not a new action. Changing the action, widening its scope, or spending the cap asks the author again.
 
 ## Step 1: Review the previous build
+
+Before anything else, run the open-item gate on this change spec. If any author items are open,
+list them, say it cannot plan the next build, and stop. On a gate error, report it and stop.
 
 Skip if this is the first build of the change spec. The previous build may have been executed by a different agent — review from the record (the change spec and commits tagged `<tag><build>.*`), not from conversation memory.
 
@@ -389,13 +282,8 @@ assessment now and print it with the plan and observed answer count at the check
 - For each acceptance clause, ask who can execute it. A clause only the author can discharge (a write to a personal account, a production change, a physical observation, a paid call, a credential the agent does not hold) goes in an "Author action required at completion" section of the build, beside the patches rather than inside the acceptance prose. Name each action, who does it, and the clause it discharges. Shape it for a human: one reviewable file beats many interactive prompts. With checkpoint commands, an authorization is an authorize question and a verification is a review question; the section lists them.
 - Assign the next sequential build number under the change spec's tag, e.g. `LC1`, at planning time only; backlog items carry no numbers. The number stays with the build.
 
-For projects using the log: Add the build’s log items during Step 2, with the shared protocol's
-sentences, scope and caps, including `approve build <ID>'s plan in <spec path> and start it with <executor>`
-with the resolved executor (`self` means in the planner's session). Preserve existing author answers
-when a plan stays within their grants.
-Read author answers from the log at the checkpoint; report pending, blocked or declined items and
-check the effects of `done` or `approved` items before treating them as satisfied. Do not approve an item on the
-author's behalf or execute a grant whose conditions remain unclear.
+Write each author action and its `AUTHOR:` answer marker in the build record. Batch them at the
+checkpoint; the plan contains no mid-build author actions. Preserve existing grants and answer conditions.
 
 ## Step 3: Plan the patches
 
@@ -438,14 +326,10 @@ facts about external systems. Do not put the executor's identity into this line.
 
 ## Step 4: Author checkpoint
 
-Make proposed changes to the change spec: append the new build record after the existing ones, with `Status: planned, awaiting author checkpoint`; the backlog stays last. When the author approves the plan, set `Status: planned, approved <date>`, then, when the project declares checkpoint commands, start one terminal tab for the author that runs the previous build's review and then the new build's authorize, so the author answers everything in one sitting. A failed review answer ends the sitting: rework the plan before asking for authorization. For projects using the log, read author answers from the log, check their effects and point the author to `/oneact edit` for outstanding items. Keep the proposed plan reviewable in the change spec and chat; the log carries its one-sentence actions.
-
-At this checkpoint, start the hand-off watch for log projects through the host’s background
-facility when it can resume this agent; report that it started or explicitly say you are not
-watching. When resumed, report the changes and act on planner-owned items. On a plan approval
-marked `done` or `approved`, run `onebuild` with the named build and executor, including a clear
-executor override in the note, as described in Plan approval. An unclear note stops the action;
-`declined` returns the plan for revision. Re-arm only while planner-owned work remains.
+Make proposed changes to the change spec: append the new build record after the existing ones, with `Status: planned, awaiting author checkpoint`; the backlog stays last. When the author approves the plan, set `Status: planned, approved <date>`, then, when the project declares checkpoint commands, start one terminal tab for the author that runs the previous build's review and then the new build's authorize, so the author answers everything in one sitting. A failed review answer ends the sitting: rework the plan before asking for authorization. For other projects, read the change spec's author answers at this checkpoint, resolve unclear
+intent with the author and preserve their conditions. Do not write a separate log or watch the author.
+Keep the plan reviewable in the change spec and chat. After approval, start the named executor through
+OneBuild or let the author invoke it directly; follow the terminal hand-off when delegated.
 
 Present in one message: 
 - the previous-build review (acceptance result, any uncommitted fix diff with its verification and a proposed commit message, reflection)
