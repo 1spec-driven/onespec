@@ -36,6 +36,12 @@ Read TOML from `$ONESPEC_CONFIG` when set. Otherwise read `onespec/config.toml` 
 platform's standard user config directory: macOS `~/Library/Application Support`, Linux
 `$XDG_CONFIG_HOME` or `~/.config`, Windows `%APPDATA%`. Settings live in `[settings]`;
 `[builders.<name>]` supplies a `command`; `[launcher]` supplies its `command` template.
+A Builder may set `permissions = "codex"` beside its `command`. Dispatch then sets approval
+`never` and selects a profile extending `:workspace`, with the repository's git common
+directory and the current build's `ALLOW: write <path>` entries writable. Paths must be
+absolute after home expansion; spaces and quotes remain literal. A relative path or an
+unknown permissions adapter stops dispatch before starting a Builder. Without `permissions`,
+dispatch reports that the Builder runs with its own permissions.
 Optional `[launcher] wait` observes a dispatched terminal using `{name}` once as a separate argument.
 Optional `[launcher] close` closes it after review, also using `{name}` once as a separate argument.
 Optional `[launcher] which` checks Builder programs in the launcher's environment, with `{program}`

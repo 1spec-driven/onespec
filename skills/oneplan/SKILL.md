@@ -79,6 +79,12 @@ Read TOML from `$ONESPEC_CONFIG` when set. Otherwise read `onespec/config.toml` 
 platform's standard user config directory: macOS `~/Library/Application Support`, Linux
 `$XDG_CONFIG_HOME` or `~/.config`, Windows `%APPDATA%`. Settings live in `[settings]`;
 `[builders.<name>]` supplies a `command`; `[launcher]` supplies its `command` template.
+A Builder may set `permissions = "codex"` beside its `command`. Dispatch then sets approval
+`never` and selects a profile extending `:workspace`, with the repository's git common
+directory and the current build's `ALLOW: write <path>` entries writable. Paths must be
+absolute after home expansion; spaces and quotes remain literal. A relative path or an
+unknown permissions adapter stops dispatch before starting a Builder. Without `permissions`,
+dispatch reports that the Builder runs with its own permissions.
 Optional `[launcher] wait` observes a dispatched terminal using `{name}` once as a separate argument.
 Optional `[launcher] close` closes it after review, also using `{name}` once as a separate argument.
 Optional `[launcher] which` checks Builder programs in the launcher's environment, with `{program}`
@@ -305,6 +311,11 @@ assessment now and print it with the plan and observed answer count at the check
   the question.
 - For each acceptance clause, ask who can execute it. A clause only the author can discharge (a write to a personal account, a production change, a physical observation, a paid call, a credential the agent does not hold) goes in an "Author action required at completion" section of the build, beside the patches rather than inside the acceptance prose. Name each action, who does it, and the clause it discharges. Shape it for a human: one reviewable file beats many interactive prompts. With checkpoint commands, an authorization is an authorize question and a verification is a review question; the section lists them.
 - Assign the next sequential build number under the change spec's tag, e.g. `LC1`, at planning time only; backlog items carry no numbers. The number stays with the build.
+
+For each approved live step that writes outside the checkout, write one
+`ALLOW: write <absolute path>` line in its build record (home expansion is supported).
+Keep these lines outside code fences. Plan approval approves those paths. Dispatch uses
+them when the selected Builder declares `permissions = "codex"`; omit unneeded paths.
 
 Write each author action and its `AUTHOR:` answer marker in the build record. Batch them at the
 checkpoint; the plan contains no mid-build author actions. Preserve existing grants and answer conditions.
