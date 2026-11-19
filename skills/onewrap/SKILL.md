@@ -41,6 +41,16 @@ Each build record begins with a `Status:` line:
 - `Status: executed, pending author verification` — every patch is committed, but acceptance has a clause only the author can discharge
 - `Status: implemented <date> (commits <TAG><n>.*)`
 
+Each build record contains these parts in order:
+
+1. `Status:`
+2. Improvement
+3. Acceptance
+4. Author actions at completion
+5. Patches
+6. Builder log
+7. Review
+
 A patch is one coherent, verified change; inside a build it lands as exactly one commit named `<TAG><n>.<k>`, the same string as its commit subject. Patch numbers restart at 1 for each build.
 
 A finished change spec is a record of what was built, not a plan: plan from this layout, never from a finished spec. Retiring a change spec keeps its `Status:` lines.
