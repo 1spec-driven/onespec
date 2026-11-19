@@ -69,7 +69,9 @@ def _build_id(spec: Path) -> str:
 
 
 def launch(spec: Path, *, skill: Path, builder: str | None = None, executor: str | None = None, config: Path | None = None,
-           cwd: Path | None = None, name: str | None = None) -> dict[str, str]:
+           cwd: Path | None = None, name: str | None = None, redo: int = 0) -> dict[str, str]:
+    if type(redo) is not int or redo < 0:
+        raise ValueError('redo must be a non-negative integer.')
     cwd = Path.cwd() if cwd is None else cwd
     location, data = read_config(config)
     settings = {'review': 'on-demand', 'builder': 'self'}
@@ -105,6 +107,11 @@ def launch(spec: Path, *, skill: Path, builder: str | None = None, executor: str
     program = resolve_builder_program(data, selected, builder_command)
     name = name or 'onebuild-' + uuid.uuid4().hex[:12]
     task = f'Execute build {build}: apply the onebuild skill at {json.dumps(str(skill.resolve()))} to the change spec {json.dumps(str(spec.resolve()))}.\nbuilder: self\nterminal: {name}'
+    if redo:
+        task += (f'\nredo: {redo}\nPrint the start line exactly: OneSpec build: {build} redo={redo}'
+                 '\nSkip every live step in the original plan. A redo repeats code work only; '
+                 'write nothing outside its worktree and temporary directories. '
+                 'Log each skipped live step in the Builder log as event=skip reason=redo.')
     values = {'{name}': [name], '{cwd}': [str(cwd.resolve())], '{executor_command}': _words(builder_command), '{task}': [task]}
     argv = [argument for word in words for argument in values.get(word, [word])]
     try:
