@@ -3,7 +3,7 @@
 Review the build's diff (commits `<ID>.*`), excluding generated, vendored and lock files. Scoring reports; it
 does not widen the review's fixes: a finding is fixed in the review only when it blocks acceptance, otherwise it
 is presented for the author to decide. Each finding names its check, `file:line`, a severity and one line of
-explanation. Count findings in code the executor wrote, including code the review then fixed.
+explanation. Count findings in code the Builder wrote, including code the review then fixed.
 
 Severity:
 - **high**: likely defect, or costly to undo once other code depends on it.
