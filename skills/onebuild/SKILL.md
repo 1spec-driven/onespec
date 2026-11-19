@@ -10,6 +10,9 @@ Input: a planned build with ordered atomic patches (see `oneplan`). For each pat
 Read the planned build ID from the change spec and print `OneSpec build: <ID>` as a visible
 assistant line at the start of this invocation. Do not invent an ID.
 
+When the task supplies `terminal: <name>`, make the first Builder log line
+`event=start terminal=<name>` so the reviewing OnePlan can close this terminal.
+
 ## OneSpec settings
 
 Resolve each key independently: invocation > project agent instructions > system config > default.
@@ -30,6 +33,7 @@ platform's standard user config directory: macOS `~/Library/Application Support`
 `$XDG_CONFIG_HOME` or `~/.config`, Windows `%APPDATA%`. Settings live in `[settings]`;
 `[builders.<name>]` supplies a `command`; `[launcher]` supplies its `command` template.
 Optional `[launcher] wait` observes a dispatched terminal using `{name}` once as a separate argument.
+Optional `[launcher] close` closes it after review, also using `{name}` once as a separate argument.
 Templates name a program first and run without a shell. Invalid templates fail before any command starts.
 A missing default file supplies defaults. An explicitly selected missing file, unreadable or
 invalid TOML, an unsupported review value or a malformed selected Builder is a visible error.

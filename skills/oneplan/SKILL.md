@@ -80,6 +80,7 @@ platform's standard user config directory: macOS `~/Library/Application Support`
 `$XDG_CONFIG_HOME` or `~/.config`, Windows `%APPDATA%`. Settings live in `[settings]`;
 `[builders.<name>]` supplies a `command`; `[launcher]` supplies its `command` template.
 Optional `[launcher] wait` observes a dispatched terminal using `{name}` once as a separate argument.
+Optional `[launcher] close` closes it after review, also using `{name}` once as a separate argument.
 Templates name a program first and run without a shell. Invalid templates fail before any command starts.
 A missing default file supplies defaults. An explicitly selected missing file, unreadable or
 invalid TOML, an unsupported review value or a malformed selected Builder is a visible error.
@@ -194,6 +195,11 @@ Skip if this is the first build of the change spec. The previous build may have 
 - For a live step added during review, apply Step 2's outside-repository assumption check
   and record what proved it before requesting authorization.
 - Reflect: if the build seriously drifted from its plan, propose a process change.
+- After the review, read the reviewed build's `event=start` Builder log line and run
+  `python3 <absolute-skill-directory>/dispatch.py --close <terminal>` for its recorded terminal.
+  With no `launcher.close`, name the terminal as left open. If the build records no terminal,
+  say so; never guess a terminal name. A failed close is a visible error; report its output
+  and the terminal to inspect before retrying.
 
 ### Record the previous build's assessment
 

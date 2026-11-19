@@ -167,6 +167,10 @@ def wait_words(template: str) -> list[str]:
     return _single_placeholder(template, '{name}', 'launcher.wait')
 
 
+def close_words(template: str) -> list[str]:
+    return _single_placeholder(template, '{name}', 'launcher.close')
+
+
 def validate_wait_config(data: dict) -> None:
     settings = data.get('settings', {})
     if not isinstance(settings, dict):
@@ -176,3 +180,5 @@ def validate_wait_config(data: dict) -> None:
         raise ValueError('launcher must be a table')
     if 'wait' in launcher:
         wait_words(launcher['wait'])
+    if 'close' in launcher:
+        close_words(launcher['close'])

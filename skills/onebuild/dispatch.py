@@ -10,11 +10,11 @@ import uuid
 from pathlib import Path
 
 if __package__:
-    from .config import builder_commands, builder_settings, command_for_builder, command_words as _words, launcher_words, read_config, validate_settings, wait_words
+    from .config import builder_commands, builder_settings, close_words, command_for_builder, command_words as _words, launcher_words, read_config, validate_settings, wait_words
 else:
     sys.dont_write_bytecode = True
     sys.path.insert(0, str(Path(__file__).resolve().parent))
-    from config import builder_commands, builder_settings, command_for_builder, command_words as _words, launcher_words, read_config, validate_settings, wait_words
+    from config import builder_commands, builder_settings, close_words, command_for_builder, command_words as _words, launcher_words, read_config, validate_settings, wait_words
 
 _MAX_INPUT_BYTES = 1024 * 1024
 _KEYS = ('review', 'builder')
@@ -103,7 +103,7 @@ def launch(spec: Path, *, skill: Path, builder: str | None = None, executor: str
     if not skill.is_file():
         raise ValueError(f'Cannot find the onebuild skill: {skill}')
     name = name or 'onebuild-' + uuid.uuid4().hex[:12]
-    task = f'Execute build {build}: apply the onebuild skill at {json.dumps(str(skill.resolve()))} to the change spec {json.dumps(str(spec.resolve()))}.\nbuilder: self'
+    task = f'Execute build {build}: apply the onebuild skill at {json.dumps(str(skill.resolve()))} to the change spec {json.dumps(str(spec.resolve()))}.\nbuilder: self\nterminal: {name}'
     values = {'{name}': [name], '{cwd}': [str(cwd.resolve())], '{executor_command}': _words(builder_command), '{task}': [task]}
     argv = [argument for word in words for argument in values.get(word, [word])]
     try:
@@ -152,10 +152,27 @@ def wait_terminal(name: str, seconds: float, *, config: Path | None = None) -> d
     return {'terminal': name, 'reason': 'terminal stopped'}
 
 
+def close_terminal(name: str, *, config: Path | None = None) -> dict[str, str | int]:
+    _, data = read_config(config)
+    template = data.get('launcher', {}).get('close')
+    if template is None:
+        return {'terminal': name, 'reason': 'Terminal stays open; configure launcher.close.'}
+    command = [name if word == '{name}' else word for word in close_words(template)]
+    try:
+        result = subprocess.run(command, timeout=30)
+    except (OSError, subprocess.TimeoutExpired) as error:
+        raise RuntimeError(f'Cannot close terminal {name}: {error}; inspect the terminal before retrying.') from error
+    if result.returncode:
+        raise RuntimeError(f'Launcher close exited with status {result.returncode} for {name}; inspect the terminal before retrying.')
+    return {'terminal': name, 'reason': 'terminal closed', 'exit_code': result.returncode}
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description='Dispatch a planned onebuild through its configured launcher.')
     parser.add_argument('spec', type=Path, nargs='?')
-    parser.add_argument('--wait', metavar='TERMINAL')
+    terminal = parser.add_mutually_exclusive_group()
+    terminal.add_argument('--wait', metavar='TERMINAL')
+    terminal.add_argument('--close', metavar='TERMINAL')
     parser.add_argument('--seconds', type=float, default=60)
     parser.add_argument('--builder')
     parser.add_argument('--executor', help=argparse.SUPPRESS)
@@ -163,13 +180,17 @@ def main() -> None:
     parser.add_argument('--name')
     args = parser.parse_args()
     try:
-        if args.wait is not None:
+        if args.close is not None:
+            if args.spec is not None:
+                parser.error('Do not pass a change spec with --close.')
+            result = close_terminal(args.close, config=args.config)
+        elif args.wait is not None:
             if args.spec is not None:
                 parser.error('Do not pass a change spec with --wait.')
             result = wait_terminal(args.wait, args.seconds, config=args.config)
         else:
             if args.spec is None:
-                parser.error('Pass a change spec or --wait TERMINAL.')
+                parser.error('Pass a change spec, --wait TERMINAL or --close TERMINAL.')
             result = launch(args.spec, builder=args.builder, executor=args.executor, config=args.config, name=args.name,
                             skill=Path(__file__).with_name('SKILL.md'))
     except (ValueError, RuntimeError, OSError) as error:
