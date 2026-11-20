@@ -63,21 +63,34 @@ in the change spec; there is no separate status log.
 
 Only the Planner writes author items. Each action is followed by a line starting `AUTHOR:` after indentation
 and an optional list marker. Nothing after the colon means open; any text means answered. Accept synonyms
-and misspellings in free-text answers; ask when the intent is unclear. Never answer for the author. Preserve
+and misspellings in free-text answers; ask when the intent is unclear. The Planner writes `AUTHOR:observed <evidence>` when it has observed an item's effect (an installed version,
+a tag or a file); approvals and grants stay the author's. Preserve
 existing grants, their scope, attempt caps and answer conditions. Author actions are batched at the checkpoint
-between builds; plans contain no mid-build author actions.
+between builds; plans contain no mid-build author actions. Each item asks one action answerable in
+one word; give a second step its own item. Write an open item as `AUTHOR: ` with a trailing space;
+whitespace-only answers remain open.
 
 Use the bundled [open-item gate](authoritems.py) with Python 3.13 or later:
 `python3 <absolute-skill-directory>/authoritems.py <change-spec>`. It lists open actions with source lines and
 exits 1; no open items prints nothing and exits 0. An unreadable file or unterminated code fence exits 2 and
 names the source. A failed gate is a visible error, never proof that no items remain. Fenced examples do not count.
-OnePlan runs it before anything else; when items are open, list them, say it cannot plan the next build and stop.
+OnePlan runs it before anything else, then reviews and plans even with open items. Present the
+previous build's open completion items and the new plan's grants together at the checkpoint.
+A gate error still stops.
+
+Dispatch uses `python3 <absolute-skill-directory>/authoritems.py <change-spec> --dispatch <ID>`.
+It excludes only build `<ID>`'s `**Author actions at completion.**` section, from that heading to
+its next bold section heading or build heading; every other open item blocks dispatch. `dispatch.py`
+runs this gate before resolving a Builder. OneBuild runs the same gate before its first patch
+when it builds as `self`; an error or open item stops execution.
 
 ### Plan approval
 
 The author approves the plan at the checkpoint and the Planner sets `Status: planned, approved <date>`.
-Running `/onebuild` also approves its named plan; set that status before the first patch and commit it with the
-patch checkbox. Preserve an already-approved build's grants and answer conditions.
+The Planner commits the new build record when it writes it, as `<TAG><n>: Plan <title>`.
+Running `/onebuild` also approves its named plan. The agent running OneBuild sets the approved status
+and commits it with the author's answers as `<TAG><n>: Approve the plan` before dispatching or before the first patch.
+When that approval is already committed, preserve it without an empty commit. Preserve an already-approved build's grants and answer conditions.
 
 ### Builder's section and relaunching
 
@@ -136,7 +149,8 @@ for it before a retry. Apply this rule with both author-item and checkpoint-comm
 0. **Resolve and dispatch** before implementing any patch. Resolve the selected Builder using
    OneSpec settings without starting it. Before dispatching or executing, this invocation approves
    a build still awaiting its checkpoint: set `Status: planned, approved <date>` before the first
-   patch, landing it with that patch's checkbox. Preserve existing grants and answer conditions.
+   patch. Commit the approved status and the author's answers as `<TAG><n>: Approve the plan`
+   before dispatching or before the first patch; keep an existing committed approval. Preserve existing grants and answer conditions.
 
    Run the bundled
    [dispatch helper](dispatch.py) with Python 3.13 or later, passing the change spec path.
@@ -205,7 +219,7 @@ The spec grows one build at a time. A build is numbered `<TAG><n>` when it is pl
 Each build record begins with a `Status:` line:
 
 - `Status: planned, awaiting author checkpoint`
-- `Status: planned, approved <date>` — the author approved the plan at the checkpoint, by saying so or by invoking `onebuild` on it; the first patch lands it
+- `Status: planned, approved <date>` — the author approved the plan at the checkpoint, by saying so or by invoking `onebuild` on it; OneBuild commits the approval before dispatch or execution
 - `Status: executed, pending author verification` — every patch is committed, but acceptance has a clause only the author can discharge
 - `Status: implemented <date> (commits <TAG><n>.*)`
 
@@ -242,7 +256,7 @@ is a build not delivered.
    build whose live clause is unobserved is reported open, not complete.
 9. **Hand off author-only clauses.** An acceptance clause only the author can
    discharge is handed back, never skipped or marked passed: list the build's
-   "Author action required at completion" items, set the build's status to
+   "Author actions at completion" items, set the build's status to
    `executed, pending author verification`, and end with that stated hand-off.
    With checkpoint commands, these clauses are the build's review questions,
    answered at the next `oneplan` checkpoint.

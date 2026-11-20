@@ -37,7 +37,7 @@ The spec grows one build at a time. A build is numbered `<TAG><n>` when it is pl
 Each build record begins with a `Status:` line:
 
 - `Status: planned, awaiting author checkpoint`
-- `Status: planned, approved <date>` — the author approved the plan at the checkpoint, by saying so or by invoking `onebuild` on it; the first patch lands it
+- `Status: planned, approved <date>` — the author approved the plan at the checkpoint, by saying so or by invoking `onebuild` on it; OneBuild commits the approval before dispatch or execution
 - `Status: executed, pending author verification` — every patch is committed, but acceptance has a clause only the author can discharge
 - `Status: implemented <date> (commits <TAG><n>.*)`
 
@@ -106,21 +106,34 @@ in the change spec; there is no separate status log.
 
 Only the Planner writes author items. Each action is followed by a line starting `AUTHOR:` after indentation
 and an optional list marker. Nothing after the colon means open; any text means answered. Accept synonyms
-and misspellings in free-text answers; ask when the intent is unclear. Never answer for the author. Preserve
+and misspellings in free-text answers; ask when the intent is unclear. The Planner writes `AUTHOR:observed <evidence>` when it has observed an item's effect (an installed version,
+a tag or a file); approvals and grants stay the author's. Preserve
 existing grants, their scope, attempt caps and answer conditions. Author actions are batched at the checkpoint
-between builds; plans contain no mid-build author actions.
+between builds; plans contain no mid-build author actions. Each item asks one action answerable in
+one word; give a second step its own item. Write an open item as `AUTHOR: ` with a trailing space;
+whitespace-only answers remain open.
 
 Use the bundled [open-item gate](authoritems.py) with Python 3.13 or later:
 `python3 <absolute-skill-directory>/authoritems.py <change-spec>`. It lists open actions with source lines and
 exits 1; no open items prints nothing and exits 0. An unreadable file or unterminated code fence exits 2 and
 names the source. A failed gate is a visible error, never proof that no items remain. Fenced examples do not count.
-OnePlan runs it before anything else; when items are open, list them, say it cannot plan the next build and stop.
+OnePlan runs it before anything else, then reviews and plans even with open items. Present the
+previous build's open completion items and the new plan's grants together at the checkpoint.
+A gate error still stops.
+
+Dispatch uses `python3 <absolute-skill-directory>/authoritems.py <change-spec> --dispatch <ID>`.
+It excludes only build `<ID>`'s `**Author actions at completion.**` section, from that heading to
+its next bold section heading or build heading; every other open item blocks dispatch. `dispatch.py`
+runs this gate before resolving a Builder. OneBuild runs the same gate before its first patch
+when it builds as `self`; an error or open item stops execution.
 
 ### Plan approval
 
 The author approves the plan at the checkpoint and the Planner sets `Status: planned, approved <date>`.
-Running `/onebuild` also approves its named plan; set that status before the first patch and commit it with the
-patch checkbox. Preserve an already-approved build's grants and answer conditions.
+The Planner commits the new build record when it writes it, as `<TAG><n>: Plan <title>`.
+Running `/onebuild` also approves its named plan. The agent running OneBuild sets the approved status
+and commits it with the author's answers as `<TAG><n>: Approve the plan` before dispatching or before the first patch.
+When that approval is already committed, preserve it without an empty commit. Preserve an already-approved build's grants and answer conditions.
 
 ### Builder's section and relaunching
 
@@ -191,13 +204,14 @@ An authorization names the action, its scope, and a cap on attempts, for example
 ## Step 1: Review the previous build
 
 Before anything else, run the open-item gate on this change spec. If any author items are open,
-list them, say it cannot plan the next build, and stop. On a gate error, report it and stop.
+list them and continue reviewing and planning; present them at the checkpoint with the new plan's grants.
+On a gate error, report it and stop.
 
 Skip if this is the first build of the change spec. The previous build may have been executed by a different agent — review from the record (the change spec and commits tagged `<tag><build>.*`), not from conversation memory.
 
 - Check the commits against the build's planned patches by comparing each commit subject to the patch name literally; note drift.
 - Check that the previous build record has a valid `Status:` line and set it from what the record shows. Any of the four statuses the record layout lists is valid, including `planned, approved`. Flag a fully specified build record without a valid `Status:` line as a defect.
-- Check the previous build's "Author action required at completion" items. An outstanding one blocks the next build: present it instead of planning past it.
+- Check the previous build's "Author actions at completion" items. List an outstanding item as open, never passed, and present it with the new plan's grants at the checkpoint.
 - Inspect every later diff against the original evidence head and tree; reuse the recorded acceptance
   when every later commit changes only the build record or a release's version, and record those commits;
   re-run only otherwise. Use the build's accept command when the project declares checkpoint commands. It asks nothing; the review questions wait for Step 4. The author has merged and released before the turn starts. Acceptance inherits the live/external rule: green suite alone does not pass a live claim — observe the real effect; missing or denied proof is a block, not a pass. Fix issues and re-verify until it passes, keeping all fixes **uncommitted**.
@@ -309,7 +323,7 @@ assessment now and print it with the plan and observed answer count at the check
   not, and each review question takes the evidence it is about. Size the cap
   from the clause's cost (a paid or slow run gets a small one) and state it in
   the question.
-- For each acceptance clause, ask who can execute it. A clause only the author can discharge (a write to a personal account, a production change, a physical observation, a paid call, a credential the agent does not hold) goes in an "Author action required at completion" section of the build, beside the patches rather than inside the acceptance prose. Name each action, who does it, and the clause it discharges. Shape it for a human: one reviewable file beats many interactive prompts. With checkpoint commands, an authorization is an authorize question and a verification is a review question; the section lists them.
+- For each acceptance clause, ask who can execute it. A clause only the author can discharge (a write to a personal account, a production change, a physical observation, a paid call, a credential the agent does not hold) goes in an "Author actions at completion" section of the build, beside the patches rather than inside the acceptance prose. Name each action, who does it, and the clause it discharges. Shape it for a human: one reviewable file beats many interactive prompts. With checkpoint commands, an authorization is an authorize question and a verification is a review question; the section lists them.
 - Assign the next sequential build number under the change spec's tag, e.g. `LC1`, at planning time only; backlog items carry no numbers. The number stays with the build.
 
 For each approved live step that writes outside the checkout, write one
@@ -365,14 +379,15 @@ facts about external systems. Do not put the Builder's identity into this line.
 
 ## Step 4: Author checkpoint
 
-Make proposed changes to the change spec: append the new build record after the existing ones, with `Status: planned, awaiting author checkpoint`; the backlog stays last. When the author approves the plan, set `Status: planned, approved <date>`, then, when the project declares checkpoint commands, start one terminal tab for the author that runs the previous build's review and then the new build's authorize, so the author answers everything in one sitting. A failed review answer ends the sitting: rework the plan before asking for authorization. For other projects, read the change spec's author answers at this checkpoint, resolve unclear
+Make proposed changes to the change spec: append the new build record after the existing ones, with `Status: planned, awaiting author checkpoint`; the backlog stays last. Commit the new record as `<TAG><n>: Plan <title>` when it is written. When the author approves the plan, set `Status: planned, approved <date>`, then, when the project declares checkpoint commands, start one terminal tab for the author that runs the previous build's review and then the new build's authorize, so the author answers everything in one sitting. A failed review answer ends the sitting: rework the plan before asking for authorization. For other projects, read the change spec's author answers at this checkpoint, resolve unclear
 intent with the author and preserve their conditions. Do not write a separate log or watch the author.
 Keep the plan reviewable in the change spec and chat. After approval, start the named Builder through
 OneBuild or let the author invoke it directly; follow the terminal hand-off when delegated.
 
 Present in one message: 
 - the previous-build review (acceptance result, any uncommitted fix diff with its verification and a proposed commit message, reflection)
-- the summary of the next-build plan (improvement, acceptance check, patch list). The plan will be either committed manually, or by `onebuild`.
+- the previous build's open completion items and the new plan's grants, together
+- the summary of the next-build plan (improvement, acceptance check, patch list). The plan is committed; its approval and the author's answers are committed by the agent running `onebuild` before dispatch or execution.
 
 Show a one-line cost/quality summary at the checkpoint, naming unknown cost or evidence.
 When the checklist ran, include high-severity findings with that summary. After the author has

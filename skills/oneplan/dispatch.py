@@ -10,10 +10,12 @@ import uuid
 from pathlib import Path
 
 if __package__:
+    from .authoritems import open_items
     from .config import builder_commands, builder_settings, close_words, command_for_builder, command_words as _words, launcher_words, read_config, resolve_builder_program, validate_settings, wait_words
 else:
     sys.dont_write_bytecode = True
     sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from authoritems import open_items
     from config import builder_commands, builder_settings, close_words, command_for_builder, command_words as _words, launcher_words, read_config, resolve_builder_program, validate_settings, wait_words
 
 _MAX_INPUT_BYTES = 1024 * 1024
@@ -112,6 +114,10 @@ def launch(spec: Path, *, skill: Path, builder: str | None = None, executor: str
     if type(redo) is not int or redo < 0:
         raise ValueError('redo must be a non-negative integer.')
     cwd = Path.cwd() if cwd is None else cwd
+    build = _build_id(spec)
+    items = [f'{spec}:{line}: {action}' for line, action in open_items(spec, dispatch=build)]
+    if items:
+        raise ValueError('Open author items block dispatch:\n' + '\n'.join(items))
     location, data = read_config(config)
     settings = {'review': 'on-demand', 'builder': 'self'}
     configured = data.get('settings', {})
@@ -129,7 +135,6 @@ def launch(spec: Path, *, skill: Path, builder: str | None = None, executor: str
     validate_settings(settings, location)
     selected = settings['builder']
     table = builder_commands(data, location)
-    build = _build_id(spec)
     if selected == 'self':
         return {'build': build, 'builder': 'self', 'executor': 'self'}
     if selected not in table:
