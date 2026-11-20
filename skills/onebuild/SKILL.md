@@ -180,7 +180,7 @@ for it before a retry. Apply this rule with both author-item and checkpoint-comm
    raises the issue with the author. Projects with checkpoint commands keep their existing channel.
 
    The launcher is an argument template, not a shell expression. Each of `{name}`, `{cwd}`,
-   `{executor_command}` and `{task}` must occur once as a separate argument. The Builder
+   `{builder_command}` and `{task}` must occur once as a separate argument. The Builder
    command expands to program arguments; the task stays one literal argument. Use a wrapper
    script for shell logic. Launcher output is visible. A failed or timed-out launcher can
    leave a terminal behind: inspect its reported name and output before retrying; a cleanup

@@ -334,7 +334,7 @@ For example, add this to the system TOML config:
 command = "muse"
 
 [launcher]
-command = "/absolute/path/to/onespec launch hc --name {name} --cwd {cwd} {executor_command} {task}"
+command = "/absolute/path/to/onespec launch hc --name {name} --cwd {cwd} {builder_command} {task}"
 ```
 
 Each placeholder must be a separate argument and appear exactly once. Commands are split

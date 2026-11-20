@@ -48,7 +48,9 @@ def _project_settings(cwd: Path) -> dict[str, str]:
             if not heading:
                 continue
             section = re.split(r'(?m)^#{1,2} ', text[heading.end():], maxsplit=1)[0]
-            for key, value in re.findall(r'(?m)^\s*(?:-\s*)?(review|builder|executor):\s*([^\n]+)', section):
+            if re.search(r'(?m)^\s*(?:-\s*)?executor:', section):
+                raise ValueError(f'Retired executor: setting in {path}; use builder:.')
+            for key, value in re.findall(r'(?m)^\s*(?:-\s*)?(review|builder):\s*([^\n]+)', section):
                 value = value.strip().strip('`')
                 if key in local and local[key] != value:
                     raise ValueError(f'Conflicting OneSpec {key} settings in {directory}; reconcile AGENTS.md and CLAUDE.md.')
@@ -111,6 +113,8 @@ def _codex_permissions(cwd: Path, paths: list[Path]) -> list[str]:
 
 def launch(spec: Path, *, skill: Path, builder: str | None = None, executor: str | None = None, config: Path | None = None,
            cwd: Path | None = None, name: str | None = None, redo: int = 0) -> dict[str, str]:
+    if executor is not None:
+        raise ValueError('Retired executor: invocation override; use builder: (or --builder instead of --executor).')
     if type(redo) is not int or redo < 0:
         raise ValueError('redo must be a non-negative integer.')
     cwd = Path.cwd() if cwd is None else cwd
@@ -129,18 +133,16 @@ def launch(spec: Path, *, skill: Path, builder: str | None = None, executor: str
     override = {}
     if builder is not None:
         override['builder'] = builder
-    if executor is not None:
-        override['executor'] = executor
     settings.update(builder_settings(override, Path('invocation')))
     validate_settings(settings, location)
     selected = settings['builder']
     table = builder_commands(data, location)
     if selected == 'self':
-        return {'build': build, 'builder': 'self', 'executor': 'self'}
+        return {'build': build, 'builder': 'self'}
     if selected not in table:
         raise ValueError(f'Unknown builder {selected!r} in {location}; configure builders.{selected}.command.')
     entry = table[selected]
-    builder_command = command_for_builder(data, selected, entry, location)
+    builder_command = command_for_builder(selected, entry, location)
     paths = _allow_paths(spec, build)
     permission_args = _codex_permissions(cwd, paths) if entry.get('permissions') == 'codex' else []
     launcher = data.get('launcher', {})
@@ -158,7 +160,7 @@ def launch(spec: Path, *, skill: Path, builder: str | None = None, executor: str
                  '\nSkip every live step in the original plan. A redo repeats code work only; '
                  'write nothing outside its worktree and temporary directories. '
                  'Log each skipped live step in the Builder log as event=skip reason=redo.')
-    values = {'{name}': [name], '{cwd}': [str(cwd.resolve())], '{executor_command}': [*_words(builder_command), *permission_args], '{task}': [task]}
+    values = {'{name}': [name], '{cwd}': [str(cwd.resolve())], '{builder_command}': [*_words(builder_command), *permission_args], '{task}': [task]}
     argv = [argument for word in words for argument in values.get(word, [word])]
     try:
         result = subprocess.run(argv, cwd=cwd, timeout=30)
@@ -166,7 +168,7 @@ def launch(spec: Path, *, skill: Path, builder: str | None = None, executor: str
         raise RuntimeError(f'Builder launcher failed for {name}: {error}. A terminal may remain; inspect it before retrying.') from error
     if result.returncode:
         raise RuntimeError(f'Builder launcher exited with status {result.returncode} for {name}. Inspect its output and any remaining terminal before retrying.')
-    return {'build': build, 'builder': selected, 'executor': selected, 'terminal': name,
+    return {'build': build, 'builder': selected, 'terminal': name,
             'program': program.executable, 'environment': program.environment,
             'permissions': 'codex allowlist; approval never' if permission_args else 'Builder runs with its own permissions'}
 
