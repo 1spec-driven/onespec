@@ -138,12 +138,19 @@ When that approval is already committed, preserve it without an empty commit. Pr
 ### Builder's section and relaunching
 
 The Builder owns the build's `**Builder log.**` section and writes logfmt lines there for build-level
-verification, capped attempts and being stuck. For example:
+verification, capped attempts and being stuck. Lines start with `time event build`, then outcome keys:
+`result` or `verdict`, then `reason` or `error` when present, then the remaining pairs.
+A line over 120 characters wraps between pairs, with continuation lines indented two spaces.
+The initial `event=start terminal=<name>` stays on one line. Commit and tree SHAs use 8 hex digits.
+Keep the acceptance command, head, tree, verdict, counts and evidence path in the log; put
+`python`, `uv`, `host`, `platform` and the script hash in the evidence file it names. For example:
 
 ```logfmt
-time=2026-11-18T15:10 event=verify build=SC2 check="farewell.txt reads goodbye" result=pass
+time=2026-11-18T15:10 event=verify build=SC2 result=pass check="farewell.txt reads goodbye"
 time=2026-11-18T15:11 event=attempt build=SC2 op="refreeze the VT2 ledger" attempt=1/2
 time=2026-11-18T15:12 event=stuck build=SC2 reason="needs the token file in the temporary directory"
+time=2026-11-18T15:13 event=accept build=SC2 verdict=pass passed=42 failed=0 skipped=0
+  command="uv run pytest -q -rs" head=1234abcd tree=5678abcd evidence="/tmp/onespec-sc2/accept.txt"
 ```
 
 A stuck Builder reports to the Planner in chat when watched or with an `event=stuck` line, then stops.
@@ -181,6 +188,9 @@ lines.
 Acceptance evidence remains valid when later commits change only the build record or a release's
 version. Pin the original evidence head and tree, and inspect every later diff before reusing
 that evidence; record which commits qualify. Any other change requires re-verification.
+
+A live check records the output line of the command its acceptance clause names, not a count made beside it.
+Quote the checked output in the evidence so the result can be compared to the clause.
 
 Before a capped operation, check its outside dependencies and record the observed result.
 If a dependency check fails, stop before starting the operation; spend no attempt.
@@ -300,6 +310,8 @@ assessment now and print it with the plan and observed answer count at the check
   the checkpoint, and record what proved it. The test: if learning the true
   answer would change the plan, check it now. Unchecked, it surfaces
   mid-execution, when the plan is already committed.
+- When Facts record changed outside state that an acceptance command reads (a deleted directory
+  or a new sandbox), run that command once at planning and record the result.
 - Declare an **acceptance check**: how the improvement is verified. It asserts
   exactly what the build changes — no stricter. If the improvement is a live or
   external effect, the check must observe that effect (not only a suite or
