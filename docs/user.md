@@ -131,9 +131,13 @@ Every build record starts with its status:
 The Planner writes your actions in the change spec you review, each followed by `AUTHOR:`.
 Leave the answer empty while open; enter any text to answer, such as `done`, `skip` or a description
 of what failed. Synonyms and misspellings are accepted; unclear intent prompts a question.
-OnePlan lists open items and stops before planning the next build. Plans contain no mid-build actions.
+OnePlan reviews and plans with open items, then presents them with the new plan's grants in one sitting.
+It stops on a gate error. Dispatch blocks on open items outside the build's own completion section, including
+when building as `self`. Plans contain no mid-build actions. Each item asks one action answerable in one word.
+The Planner can record `AUTHOR:observed <evidence>` for an effect it has observed; approvals and grants stay yours.
 Approve a plan at the checkpoint or invoke `/onebuild`; its status becomes `planned, approved`.
-Existing authorizations keep their scope, attempt limits and answer conditions.
+The Planner commits the plan when it writes it; the agent running OneBuild commits approval and your answers
+before dispatch or execution. Existing authorizations keep their scope, attempt limits and answer conditions.
 
 The Builder commits patches and writes build-level verification, attempts and problems as logfmt lines
 in its section. If stuck it reports and stops. The Planner reads that section and the commits and
