@@ -40,7 +40,7 @@ def read_config(path: Path | None = None) -> tuple[Path, dict]:
         if len(data) > _MAX_CONFIG_BYTES:
             raise ValueError('configuration exceeds 1 MiB')
         parsed = tomllib.loads(data.decode('utf-8'))
-        validate_launcher_config(parsed)
+        validate_launcher_config(parsed, location)
         return location, parsed
     except FileNotFoundError as error:
         if not explicit:
@@ -88,46 +88,41 @@ def validate_settings(settings: dict, location: Path) -> None:
 
 
 def builder_settings(settings: dict, location: Path) -> dict:
-    """Normalize the role setting within one precedence level."""
-    if 'builder' in settings and 'executor' in settings and settings['builder'] != settings['executor']:
-        raise ValueError(f'Conflicting OneSpec builder and executor settings in {location}')
-    selected = settings.get('builder', settings.get('executor', 'self'))
+    """Validate the Builder setting within one precedence level."""
+    if 'executor' in settings:
+        raise ValueError(f'Retired executor setting in {location}; use builder.')
+    selected = settings.get('builder', 'self')
     if not isinstance(selected, str) or not selected.strip():
         raise ValueError(f'Invalid builder setting in {location}')
-    result = {key: value for key, value in settings.items() if key != 'executor'}
-    if 'builder' in settings or 'executor' in settings:
-        result['builder'] = selected
-    return result
+    return dict(settings)
 
 
 def builder_commands(data: dict, location: Path) -> dict:
-    """Combine current and legacy builder tables, rejecting ambiguous names."""
+    """Read Builder commands, rejecting retired table names."""
+    if 'executors' in data:
+        raise ValueError(f'Retired [executors] tables in {location}; use [builders].')
     builders = data.get('builders', {})
-    executors = data.get('executors', {})
-    if not isinstance(builders, dict) or not isinstance(executors, dict):
-        raise ValueError(f'builders and executors must be tables in {location}')
-    duplicates = builders.keys() & executors.keys()
-    if duplicates:
-        names = ', '.join(sorted(duplicates))
-        raise ValueError(f'Names defined in both builders and executors in {location}: {names}')
-    return {**executors, **builders}
+    if not isinstance(builders, dict):
+        raise ValueError(f'builders must be a table in {location}')
+    return builders
 
 
-def command_for_builder(data: dict, name: str, entry: object, location: Path) -> str:
-    section = 'builders' if name in data.get('builders', {}) else 'executors'
+def command_for_builder(name: str, entry: object, location: Path) -> str:
     command = entry.get('command') if isinstance(entry, dict) else None
     if not isinstance(command, str) or not command.strip():
-        raise ValueError(f'Missing {section}.{name}.command in {location}')
+        raise ValueError(f'Missing builders.{name}.command in {location}')
     if entry.get('permissions') not in (None, 'codex'):
-        raise ValueError(f'Unsupported {section}.{name}.permissions in {location}; use codex or omit permissions.')
+        raise ValueError(f'Unsupported builders.{name}.permissions in {location}; use codex or omit permissions.')
     return command
 
 
 def launcher_words(template: str) -> list[str]:
+    if '{executor_command}' in template:
+        raise ValueError('Retired {executor_command} in launcher.command; use {builder_command}.')
     words = command_words(template)
-    required = ('{name}', '{cwd}', '{executor_command}', '{task}')
+    required = ('{name}', '{cwd}', '{builder_command}', '{task}')
     if any(words.count(placeholder) != 1 for placeholder in required):
-        raise ValueError('launcher.command must include {name}, {cwd}, {executor_command} and {task} once as separate arguments.')
+        raise ValueError('launcher.command must include {name}, {cwd}, {builder_command} and {task} once as separate arguments.')
     if any(('{' in word or '}' in word) and word not in required for word in words):
         raise ValueError('Launcher placeholders must be separate arguments; put shell logic in a wrapper script.')
     return words
@@ -163,7 +158,7 @@ def validate_system_config() -> tuple[Path, dict[str, BuilderProgram]]:
         table = builder_commands(data, location)
         resolved = {}
         for name, entry in table.items():
-            command = command_for_builder(data, name, entry, location)
+            command = command_for_builder(name, entry, location)
             resolved[name] = resolve_builder_program(data, name, command)
         selected = builder_settings(settings, location).get('builder', 'self')
         if selected != 'self' and selected not in table:
@@ -202,13 +197,19 @@ def which_words(template: str) -> list[str]:
     return _single_placeholder(template, '{program}', 'launcher.which')
 
 
-def validate_launcher_config(data: dict) -> None:
+def validate_launcher_config(data: dict, location: Path) -> None:
     settings = data.get('settings', {})
     if not isinstance(settings, dict):
         raise ValueError('settings must be a table')
+    builder_settings(settings, location)
+    builder_commands(data, location)
     launcher = data.get('launcher', {})
     if not isinstance(launcher, dict):
         raise ValueError('launcher must be a table')
+    if 'command' in launcher:
+        if not isinstance(launcher['command'], str) or not launcher['command'].strip():
+            raise ValueError('launcher.command must be a command template.')
+        launcher_words(launcher['command'])
     if 'wait' in launcher:
         wait_words(launcher['wait'])
     if 'close' in launcher:
