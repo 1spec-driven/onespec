@@ -95,12 +95,19 @@ When that approval is already committed, preserve it without an empty commit. Pr
 ### Builder's section and relaunching
 
 The Builder owns the build's `**Builder log.**` section and writes logfmt lines there for build-level
-verification, capped attempts and being stuck. For example:
+verification, capped attempts and being stuck. Lines start with `time event build`, then outcome keys:
+`result` or `verdict`, then `reason` or `error` when present, then the remaining pairs.
+A line over 120 characters wraps between pairs, with continuation lines indented two spaces.
+The initial `event=start terminal=<name>` stays on one line. Commit and tree SHAs use 8 hex digits.
+Keep the acceptance command, head, tree, verdict, counts and evidence path in the log; put
+`python`, `uv`, `host`, `platform` and the script hash in the evidence file it names. For example:
 
 ```logfmt
-time=2026-11-18T15:10 event=verify build=SC2 check="farewell.txt reads goodbye" result=pass
+time=2026-11-18T15:10 event=verify build=SC2 result=pass check="farewell.txt reads goodbye"
 time=2026-11-18T15:11 event=attempt build=SC2 op="refreeze the VT2 ledger" attempt=1/2
 time=2026-11-18T15:12 event=stuck build=SC2 reason="needs the token file in the temporary directory"
+time=2026-11-18T15:13 event=accept build=SC2 verdict=pass passed=42 failed=0 skipped=0
+  command="uv run pytest -q -rs" head=1234abcd tree=5678abcd evidence="/tmp/onespec-sc2/accept.txt"
 ```
 
 A stuck Builder reports to the Planner in chat when watched or with an `event=stuck` line, then stops.
@@ -138,6 +145,9 @@ lines.
 Acceptance evidence remains valid when later commits change only the build record or a release's
 version. Pin the original evidence head and tree, and inspect every later diff before reusing
 that evidence; record which commits qualify. Any other change requires re-verification.
+
+A live check records the output line of the command its acceptance clause names, not a count made beside it.
+Quote the checked output in the evidence so the result can be compared to the clause.
 
 Before a capped operation, check its outside dependencies and record the observed result.
 If a dependency check fails, stop before starting the operation; spend no attempt.
@@ -244,13 +254,14 @@ These steps complete the build. Patches committed with this section unfinished
 is a build not delivered.
 
 6. **Run acceptance once on the final committed tree.** Pin command, head, tree, script sha,
-   environment and host. When the project's agent instructions declare checkpoint commands, use
+   environment and host in the evidence file. When the project's agent instructions declare checkpoint commands, use
    its accept command unchanged: it asks nothing. An unanswered required action stops the run;
    report it without answering or routing around it. Build-level verification beyond the patches'
    runs only when the plan names it. No step re-runs a check that already ran on the same code.
 7. **Record final acceptance in the Builder log.** Write logfmt lines in the build's
    `**Builder log.**`: command, head, tree, verdict, counts and evidence path, together with the
-   remaining provenance and per-check outcomes. Raw evidence stays outside the repository.
+   per-check outcomes. Use the shared Builder log format; keep environment details and the script hash
+   in the evidence file it names. Raw evidence stays outside the repository.
    Acceptance inherits the live/external rule: green alone does not pass a live claim.
 8. **Name every live clause still open**, and what remains to observe it. A
    build whose live clause is unobserved is reported open, not complete.
