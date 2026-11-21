@@ -197,12 +197,24 @@ def which_words(template: str) -> list[str]:
     return _single_placeholder(template, '{program}', 'launcher.which')
 
 
+def review_words(template: str) -> list[str]:
+    try:
+        return _single_placeholder(template, '{prompt}', 'review.command')
+    except ValueError as error:
+        raise ValueError(f'Invalid review.command: {error}') from error
+
+
 def validate_launcher_config(data: dict, location: Path) -> None:
     settings = data.get('settings', {})
     if not isinstance(settings, dict):
         raise ValueError('settings must be a table')
     builder_settings(settings, location)
     builder_commands(data, location)
+    review = data.get('review', {})
+    if not isinstance(review, dict):
+        raise ValueError('review must be a table')
+    if 'command' in review:
+        review_words(review['command'])
     launcher = data.get('launcher', {})
     if not isinstance(launcher, dict):
         raise ValueError('launcher must be a table')
