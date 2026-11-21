@@ -12,7 +12,7 @@ assistant line at the start of this invocation. Do not invent an ID. When the ta
 `OneSpec build: <ID> redo=<n>` instead; keep this identity across restarts.
 A redo repeats code work only. Skip every live step in the original plan, write nothing
 outside its worktree and temporary directories, and log each skipped live step in the
-Builder log as `event=skip reason=redo`.
+Builder log as `event=skip message="live step skipped in redo"`.
 
 When the task supplies `terminal: <name>`, make the first Builder log line
 `event=start terminal=<name>` so the reviewing OnePlan can close this terminal.
@@ -103,19 +103,22 @@ When that approval is already committed, preserve it without an empty commit. Pr
 ### Builder's section and relaunching
 
 The Builder owns the build's `**Builder log.**` section and writes logfmt lines there for build-level
-verification, capped attempts and being stuck. Lines start with `time event build`, then outcome keys:
-`result` or `verdict`, then `reason` or `error` when present, then the remaining pairs.
+verification, capped attempts and being stuck. Order a line's keys by importance to the author: `event` first,
+then `message` with free text saying what was checked, attempted or blocked, then the outcome (`result` or
+`verdict`, then `error`, counts or the attempt), then the remaining details, and end with `time`. Leave out keys
+the section already implies, such as `build`; put context the author rarely needs after the details.
 A line over 120 characters wraps between pairs, with continuation lines indented two spaces.
 The initial `event=start terminal=<name>` stays on one line. Commit and tree SHAs use 8 hex digits.
 Keep the acceptance command, head, tree, verdict, counts and evidence path in the log; put
 `python`, `uv`, `host`, `platform` and the script hash in the evidence file it names. For example:
 
 ```logfmt
-time=2026-11-18T15:10 event=verify build=SC2 result=pass check="farewell.txt reads goodbye"
-time=2026-11-18T15:11 event=attempt build=SC2 op="live provider check" attempt=1/2
-time=2026-11-18T15:12 event=stuck build=SC2 reason="needs the token file in the temporary directory"
-time=2026-11-18T15:13 event=accept build=SC2 verdict=pass passed=42 failed=0 skipped=0
-  command="uv run pytest -q -rs" head=1234abcd tree=5678abcd evidence="/tmp/onespec-sc2/accept.txt"
+event=verify message="farewell.txt reads goodbye" result=pass time=2026-11-18T15:10
+event=attempt message="live provider check" attempt=1/2 time=2026-11-18T15:11
+event=stuck message="needs the token file in the temporary directory" time=2026-11-18T15:12
+event=accept message="final acceptance" verdict=pass passed=42 failed=0 skipped=0
+  command="uv run pytest -q -rs" evidence="/tmp/onespec-sc2/accept.txt" head=1234abcd tree=5678abcd
+  time=2026-11-18T15:13
 ```
 
 A stuck Builder reports to the Planner in chat when watched or with an `event=stuck` line, then stops.
