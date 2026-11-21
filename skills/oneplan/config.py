@@ -1,5 +1,6 @@
 """Locate and read the cross-host OneSpec configuration."""
 
+import math
 import os
 import shlex
 import shutil
@@ -41,6 +42,7 @@ def read_config(path: Path | None = None) -> tuple[Path, dict]:
             raise ValueError('configuration exceeds 1 MiB')
         parsed = tomllib.loads(data.decode('utf-8'))
         validate_launcher_config(parsed, location)
+        subscription_fees(parsed, location)
         return location, parsed
     except FileNotFoundError as error:
         if not explicit:
@@ -49,6 +51,19 @@ def read_config(path: Path | None = None) -> tuple[Path, dict]:
     except (OSError, ValueError, UnicodeError) as error:
         raise ValueError(f'Cannot read OneSpec config {location}: {error}') from error
 
+
+
+def subscription_fees(data: dict, location: Path) -> dict[str, float]:
+    subscriptions = data.get('subscriptions', {})
+    if not isinstance(subscriptions, dict):
+        raise ValueError(f'subscriptions must be a table in {location}.')
+    result = {}
+    for host, entry in subscriptions.items():
+        fee = entry.get('monthly_usd') if isinstance(entry, dict) else None
+        if type(fee) not in (int, float) or not math.isfinite(fee) or fee <= 0:
+            raise ValueError(f'subscriptions.{host}.monthly_usd must be a positive number in {location}.')
+        result[host] = fee
+    return result
 
 
 def project_aliases(explicit: tuple[str, ...] = ()) -> dict[Path, Path]:
