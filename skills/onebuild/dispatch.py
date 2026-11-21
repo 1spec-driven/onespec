@@ -8,6 +8,7 @@ import subprocess
 import sys
 import threading
 import uuid
+from dataclasses import dataclass
 from pathlib import Path
 
 if __package__:
@@ -24,6 +25,12 @@ _KEYS = ('review', 'builder')
 _REVIEW_TIMEOUT = 30 * 60
 _MAX_REVIEW_BYTES = 1024 * 1024
 _COUNTS = re.compile(r'core=[0-9]+/[0-9]+/[0-9]+ project=[0-9]+/[0-9]+/[0-9]+')
+
+
+@dataclass(frozen=True)
+class _Allowances:
+    write_paths: tuple[Path, ...]
+    network: bool = False
 
 
 def _text(path: Path) -> str:
@@ -76,11 +83,12 @@ def _build_id(spec: Path) -> str:
     return planned[0]
 
 
-def _allow_paths(spec: Path, build: str) -> list[Path]:
+def _allowances(spec: Path, build: str) -> _Allowances:
     text = _text(spec)
     heading = re.search(r'(?m)^#{2,4}\s+' + re.escape(build) + r'\b[^\n]*\n', text)
     section = re.split(r'(?m)^#{1,3}\s+', text[heading.end():], maxsplit=1)[0]
     paths = []
+    network = False
     fence = ''
     for line in section.splitlines():
         marker = re.match(r'^\s*(`{3,}|~{3,})(.*)$', line)
@@ -89,17 +97,23 @@ def _allow_paths(spec: Path, build: str) -> list[Path]:
                 fence = ''
         elif marker:
             fence = marker[1]
-        elif match := re.match(r'^\s*ALLOW: write (.+?)\s*$', line):
-            path = Path(match[1]).expanduser()
-            if not path.is_absolute():
-                raise ValueError(f'ALLOW: write requires an absolute path in {spec}: {match[1]}')
-            paths.append(path)
+        elif match := re.match(r'^\s*ALLOW:\s*(.*?)\s*$', line):
+            directive = match[1]
+            if directive == 'network':
+                network = True
+            elif write := re.fullmatch(r'write (.+)', directive):
+                path = Path(write[1]).expanduser()
+                if not path.is_absolute():
+                    raise ValueError(f'ALLOW: write requires an absolute path in {spec}: {write[1]}')
+                paths.append(path)
+            else:
+                raise ValueError(f'Unsupported ALLOW: {directive} in {spec}; use ALLOW: write <absolute path> or ALLOW: network.')
     if fence:
         raise ValueError(f'Unterminated code fence in {spec}.')
-    return list(dict.fromkeys(paths))
+    return _Allowances(tuple(dict.fromkeys(paths)), network)
 
 
-def _codex_permissions(cwd: Path, paths: list[Path]) -> list[str]:
+def _codex_permissions(cwd: Path, allowances: _Allowances) -> list[str]:
     try:
         result = subprocess.run(['git', '-C', str(cwd), 'rev-parse', '--path-format=absolute', '--git-common-dir'],
                                 capture_output=True, text=True, timeout=30)
@@ -110,8 +124,9 @@ def _codex_permissions(cwd: Path, paths: list[Path]) -> list[str]:
     common = Path(result.stdout.strip())
     if not result.stdout.strip() or not common.is_absolute():
         raise ValueError(f'Cannot identify an absolute repository git directory in {cwd}.')
-    filesystem = ', '.join(f'{json.dumps(str(path))}="write"' for path in dict.fromkeys([common, *paths]))
-    profile = 'permissions.onespec-build={extends=":workspace", filesystem={' + filesystem + '}}'
+    filesystem = ', '.join(f'{json.dumps(str(path))}="write"' for path in dict.fromkeys([common, *allowances.write_paths]))
+    network = ', network={enabled=true}' if allowances.network else ''
+    profile = 'permissions.onespec-build={extends=":workspace", filesystem={' + filesystem + '}' + network + '}'
     return ['-c', 'approval_policy="never"', '-c', profile, '-c', 'default_permissions="onespec-build"']
 
 
@@ -141,14 +156,14 @@ def launch(spec: Path, *, skill: Path, builder: str | None = None, executor: str
     validate_settings(settings, location)
     selected = settings['builder']
     table = builder_commands(data, location)
+    allowances = _allowances(spec, build)
     if selected == 'self':
         return {'build': build, 'builder': 'self'}
     if selected not in table:
         raise ValueError(f'Unknown builder {selected!r} in {location}; configure builders.{selected}.command.')
     entry = table[selected]
     builder_command = command_for_builder(selected, entry, location)
-    paths = _allow_paths(spec, build)
-    permission_args = _codex_permissions(cwd, paths) if entry.get('permissions') == 'codex' else []
+    permission_args = _codex_permissions(cwd, allowances) if entry.get('permissions') == 'codex' else []
     launcher = data.get('launcher', {})
     template = launcher.get('command') if isinstance(launcher, dict) else None
     if not isinstance(template, str) or not template.strip():
@@ -174,7 +189,8 @@ def launch(spec: Path, *, skill: Path, builder: str | None = None, executor: str
         raise RuntimeError(f'Builder launcher exited with status {result.returncode} for {name}. Inspect its output and any remaining terminal before retrying.')
     return {'build': build, 'builder': selected, 'terminal': name,
             'program': program.executable, 'environment': program.environment,
-            'permissions': 'codex allowlist; approval never' if permission_args else 'Builder runs with its own permissions'}
+            'permissions': 'codex allowlist; approval never' if permission_args else 'Builder runs with its own permissions',
+            **({'network': 'on' if allowances.network else 'off'} if permission_args else {})}
 
 
 def wait_terminal(name: str, seconds: float, *, config: Path | None = None) -> dict[str, str]:
