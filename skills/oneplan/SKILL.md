@@ -147,7 +147,7 @@ Keep the acceptance command, head, tree, verdict, counts and evidence path in th
 
 ```logfmt
 time=2026-11-18T15:10 event=verify build=SC2 result=pass check="farewell.txt reads goodbye"
-time=2026-11-18T15:11 event=attempt build=SC2 op="refreeze the VT2 ledger" attempt=1/2
+time=2026-11-18T15:11 event=attempt build=SC2 op="live provider check" attempt=1/2
 time=2026-11-18T15:12 event=stuck build=SC2 reason="needs the token file in the temporary directory"
 time=2026-11-18T15:13 event=accept build=SC2 verdict=pass passed=42 failed=0 skipped=0
   command="uv run pytest -q -rs" head=1234abcd tree=5678abcd evidence="/tmp/onespec-sc2/accept.txt"
