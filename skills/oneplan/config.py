@@ -212,11 +212,14 @@ def which_words(template: str) -> list[str]:
     return _single_placeholder(template, '{program}', 'launcher.which')
 
 
-def review_words(template: str) -> list[str]:
-    try:
-        return _single_placeholder(template, '{prompt}', 'review.command')
-    except ValueError as error:
-        raise ValueError(f'Invalid review.command: {error}') from error
+def review_words(model: str) -> list[str]:
+    if not isinstance(model, str) or not model.strip():
+        raise ValueError('review.model must name a non-empty Claude model.')
+    return ['claude', '-p', '--model', model, '--restricted', '--permission-mode', 'dontAsk',
+            '--tools', 'Read,Grep,Glob,Bash', '--allowedTools', 'Read', 'Grep', 'Glob',
+            'Bash(git log *)', 'Bash(git show *)', 'Bash(git diff *)', 'Bash(git rev-parse *)',
+            'Bash(git status *)', '--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}',
+            '--output-format', 'json', '--', '{prompt}']
 
 
 def validate_launcher_config(data: dict, location: Path) -> None:
@@ -229,7 +232,9 @@ def validate_launcher_config(data: dict, location: Path) -> None:
     if not isinstance(review, dict):
         raise ValueError('review must be a table')
     if 'command' in review:
-        review_words(review['command'])
+        raise ValueError('Retired review.command; configure review.model instead.')
+    if 'review' in data:
+        review_words(review.get('model'))
     launcher = data.get('launcher', {})
     if not isinstance(launcher, dict):
         raise ValueError('launcher must be a table')

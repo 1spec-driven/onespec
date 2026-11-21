@@ -45,11 +45,12 @@ dispatch reports that the Builder runs with its own permissions.
 The build's `ALLOW: network` line adds `network={enabled=true}` to the Codex profile, allowing
 all hosts. Without that line, the profile inherits `:workspace`'s network denial and dispatch
 reports network is off. Other `ALLOW:` directives are errors and start no Builder.
-Optional `[review] command` selects one fixed reviewer for maintainability checks. Its argument
-template includes `{prompt}` exactly once as a separate argument and runs without a shell,
-for example `claude -p --model claude-sonnet-5-5 {prompt}`. Choose read-only tools in the command.
-Setup and dispatch validate the template before starting work. The reviewer has a 30-minute
-timeout and a 1 MiB output limit; a failed command or missing final counts line is a visible error.
+Optional `[review] model = "claude-sonnet-5-5"` selects one fixed Claude reviewer for
+maintainability checks. Dispatch builds the read-only headless command with restricted tools,
+`dontAsk` permissions and no MCP servers. The retired `command` setting is a visible error
+naming `model`. Setup and dispatch validate the model before starting work. The reviewer has
+a 30-minute timeout and a 1 MiB output limit; a failed command or missing final counts line
+is a visible error.
 Optional `[launcher] wait` observes a dispatched terminal using `{name}` once as a separate argument.
 Optional `[launcher] close` closes it after review, also using `{name}` once as a separate argument.
 Optional `[launcher] which` checks Builder programs in the launcher's environment, with `{program}`

@@ -88,11 +88,12 @@ dispatch reports that the Builder runs with its own permissions.
 The build's `ALLOW: network` line adds `network={enabled=true}` to the Codex profile, allowing
 all hosts. Without that line, the profile inherits `:workspace`'s network denial and dispatch
 reports network is off. Other `ALLOW:` directives are errors and start no Builder.
-Optional `[review] command` selects one fixed reviewer for maintainability checks. Its argument
-template includes `{prompt}` exactly once as a separate argument and runs without a shell,
-for example `claude -p --model claude-sonnet-5-5 {prompt}`. Choose read-only tools in the command.
-Setup and dispatch validate the template before starting work. The reviewer has a 30-minute
-timeout and a 1 MiB output limit; a failed command or missing final counts line is a visible error.
+Optional `[review] model = "claude-sonnet-5-5"` selects one fixed Claude reviewer for
+maintainability checks. Dispatch builds the read-only headless command with restricted tools,
+`dontAsk` permissions and no MCP servers. The retired `command` setting is a visible error
+naming `model`. Setup and dispatch validate the model before starting work. The reviewer has
+a 30-minute timeout and a 1 MiB output limit; a failed command or missing final counts line
+is a visible error.
 Optional `[launcher] wait` observes a dispatched terminal using `{name}` once as a separate argument.
 Optional `[launcher] close` closes it after review, also using `{name}` once as a separate argument.
 Optional `[launcher] which` checks Builder programs in the launcher's environment, with `{program}`
@@ -259,13 +260,13 @@ is not a field in the report lines.
 
 
 Run the checklist only when the resolved review setting requires it or `/oneplan review`
-was requested. When it runs and system config sets `[review] command`, run
+was requested. When it runs and system config sets `[review] model`, run
 `python3 <absolute-skill-directory>/dispatch.py --review <spec> <ID>`. The helper finds the
 build's commit range and names [the maintainability checklist](maintainability.md)
 in its prompt. It prints the reviewer's findings and a final `core=h/m/l project=h/m/l` line.
 Copy those counts into the `onespec-score` line; the reviewer's session retains the findings
 under its host model. A nonzero exit, timeout or missing counts line stops the review with a
-visible error. Without `[review] command`, say that the planning model is reviewing, load
+visible error. Without `[review] model`, say that the planning model is reviewing, load
 onereview through the host's normal skill mechanism when available, and assess the entire
 build diff, including code the review subsequently fixed. Report core and project severities
 separately. Scoring does not widen acceptance fixes: present other findings to the author.
