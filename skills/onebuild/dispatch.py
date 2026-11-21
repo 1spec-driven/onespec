@@ -178,7 +178,7 @@ def launch(spec: Path, *, skill: Path, builder: str | None = None, executor: str
         task += (f'\nredo: {redo}\nPrint the start line exactly: OneSpec build: {build} redo={redo}'
                  '\nSkip every live step in the original plan. A redo repeats code work only; '
                  'write nothing outside its worktree and temporary directories. '
-                 'Log each skipped live step in the Builder log as event=skip reason=redo.')
+                 'Log each skipped live step in the Builder log as event=skip message="live step skipped in redo".')
     values = {'{name}': [name], '{cwd}': [str(cwd.resolve())], '{builder_command}': [*_words(builder_command), *permission_args], '{task}': [task]}
     argv = [argument for word in words for argument in values.get(word, [word])]
     try:
