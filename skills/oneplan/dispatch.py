@@ -13,11 +13,13 @@ from pathlib import Path
 
 if __package__:
     from .authoritems import open_items
+    from .build_sections import build_sections, find_build_section
     from .config import builder_commands, builder_settings, close_words, command_for_builder, command_words as _words, launcher_words, read_config, resolve_builder_program, review_words, validate_settings, wait_words
 else:
     sys.dont_write_bytecode = True
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     from authoritems import open_items
+    from build_sections import build_sections, find_build_section
     from config import builder_commands, builder_settings, close_words, command_for_builder, command_words as _words, launcher_words, read_config, resolve_builder_program, review_words, validate_settings, wait_words
 
 _MAX_INPUT_BYTES = 1024 * 1024
@@ -71,22 +73,15 @@ def _project_settings(cwd: Path) -> dict[str, str]:
 
 
 def _build_id(spec: Path) -> str:
-    text = _text(spec)
-    headings = list(re.finditer(r'(?m)^#{2,4}\s+([A-Z]+\d+)\b[^\n]*\n', text))
-    planned = []
-    for position, heading in enumerate(headings):
-        section = text[heading.end():headings[position + 1].start() if position + 1 < len(headings) else len(text)]
-        if re.search(r'(?m)^Status:\s*planned,\s*(?:approved|awaiting author checkpoint)', section):
-            planned.append(heading[1])
+    planned = [section.build for section in build_sections(_text(spec), spec)
+               if re.search(r'(?m)^Status:\s*planned,\s*(?:approved|awaiting author checkpoint)', section.body)]
     if len(planned) != 1:
         raise ValueError(f'Change spec must identify exactly one planned build: {spec}')
     return planned[0]
 
 
 def _allowances(spec: Path, build: str) -> _Allowances:
-    text = _text(spec)
-    heading = re.search(r'(?m)^#{2,4}\s+' + re.escape(build) + r'\b[^\n]*\n', text)
-    section = re.split(r'(?m)^#{1,3}\s+', text[heading.end():], maxsplit=1)[0]
+    section = find_build_section(_text(spec), build, spec).body
     paths = []
     network = False
     fence = ''
@@ -156,7 +151,7 @@ def launch(spec: Path, *, skill: Path, builder: str | None = None, executor: str
     validate_settings(settings, location)
     selected = settings['builder']
     table = builder_commands(data, location)
-    allowances = _allowances(spec, build)
+    allowances = _Allowances(()) if redo else _allowances(spec, build)
     if selected == 'self':
         return {'build': build, 'builder': 'self'}
     if selected not in table:
