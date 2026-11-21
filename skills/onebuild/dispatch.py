@@ -3,12 +3,14 @@
 import argparse
 import json
 import math
+import os
 import re
 import subprocess
 import sys
 import threading
 import uuid
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from pathlib import Path
 
 if __package__:
@@ -127,6 +129,77 @@ def _allowances(spec: Path, build: str) -> _Allowances:
     return _Allowances(tuple(dict.fromkeys(paths)), network)
 
 
+def _flag_value(words: list[str], *flags: str) -> str | None:
+    for index, word in enumerate(words):
+        for flag in flags:
+            if word == flag and index + 1 < len(words):
+                return words[index + 1]
+            if word.startswith(flag + '='):
+                return word[len(flag) + 1:]
+    return None
+
+
+def _muse_settings_path() -> Path:
+    return Path.home() / '.config' / 'muse' / 'settings.json'
+
+
+def resolve_muse_effort(builder_command: str, settings_path: Path | None = None) -> tuple[str, str]:
+    """Resolve a Muse Builder's model and effort from its command, then Muse settings."""
+    words = _words(builder_command)
+    path = _muse_settings_path() if settings_path is None else settings_path
+    data: dict = {}
+    if path.exists():
+        try:
+            parsed = json.loads(path.read_text(encoding='utf-8'))
+            if not isinstance(parsed, dict):
+                raise ValueError('expected a JSON object')
+            data = parsed
+        except (OSError, ValueError, UnicodeError) as error:
+            raise ValueError(f'Cannot read Muse settings {path}: {error}') from error
+    effort_flag = _flag_value(words, '--reasoning-effort', '--effort')
+    model_flag = _flag_value(words, '--model')
+    model_value = data.get('model')
+    model = model_flag or (model_value if isinstance(model_value, str) and model_value else 'unknown')
+    if effort_flag:
+        return model, effort_flag
+    efforts = data.get('model_reasoning_efforts')
+    if isinstance(efforts, dict) and model in efforts and isinstance(efforts[model], str) and efforts[model]:
+        return model, efforts[model]
+    return model, 'unknown'
+
+
+def _archive_directory() -> Path:
+    home = Path.home()
+    if sys.platform == 'darwin':
+        base = home / 'Library' / 'Logs'
+    elif sys.platform == 'win32':
+        base = Path(os.environ.get('LOCALAPPDATA', str(home / 'AppData' / 'Local')))
+    else:
+        base = Path(os.environ.get('XDG_STATE_HOME', str(home / '.local' / 'state')))
+    return base / 'onespec'
+
+
+def _is_muse_builder(selected: str, builder_command: str) -> bool:
+    if selected == 'muse':
+        return True
+    try:
+        words = _words(builder_command)
+    except ValueError:
+        return False
+    return bool(words) and Path(words[0]).name == 'muse'
+
+
+def _record_muse_launch(archive: Path, terminal: str, model: str, effort: str) -> None:
+    record = {'terminal': terminal, 'host': 'muse', 'model': model, 'effort': effort,
+              'started_at': datetime.now(timezone.utc).isoformat()}
+    try:
+        archive.mkdir(parents=True, exist_ok=True)
+        with (archive / 'launches.jsonl').open('a', encoding='utf-8') as target:
+            target.write(json.dumps(record) + '\n')
+    except OSError as error:
+        raise RuntimeError(f'Cannot record Muse launch in {archive / "launches.jsonl"}: {error}') from error
+
+
 def _codex_permissions(cwd: Path, allowances: _Allowances, log_dir: Path | None = None) -> list[str]:
     try:
         result = subprocess.run(['git', '-C', str(cwd), 'rev-parse', '--path-format=absolute', '--git-common-dir'],
@@ -146,7 +219,8 @@ def _codex_permissions(cwd: Path, allowances: _Allowances, log_dir: Path | None 
 
 
 def launch(spec: Path, *, skill: Path, builder: str | None = None, executor: str | None = None, config: Path | None = None,
-           cwd: Path | None = None, name: str | None = None, redo: int = 0) -> dict[str, str]:
+           cwd: Path | None = None, name: str | None = None, redo: int = 0,
+           archive: Path | None = None, muse_settings: Path | None = None) -> dict[str, str]:
     if executor is not None:
         raise ValueError('Retired executor: invocation override; use builder: (or --builder instead of --executor).')
     if type(redo) is not int or redo < 0:
@@ -180,6 +254,9 @@ def launch(spec: Path, *, skill: Path, builder: str | None = None, executor: str
         raise ValueError(f'Unknown builder {selected!r} in {location}; configure builders.{selected}.command.')
     entry = table[selected]
     builder_command = command_for_builder(selected, entry, location)
+    muse_identity: tuple[str, str] | None = None
+    if _is_muse_builder(selected, builder_command):
+        muse_identity = resolve_muse_effort(builder_command, muse_settings)
     permission_args = _codex_permissions(cwd, allowances, log_directory) if entry.get('permissions') == 'codex' else []
     launcher = data.get('launcher', {})
     template = launcher.get('command') if isinstance(launcher, dict) else None
@@ -204,9 +281,12 @@ def launch(spec: Path, *, skill: Path, builder: str | None = None, executor: str
         raise RuntimeError(f'Builder launcher failed for {name}: {error}. A terminal may remain; inspect it before retrying.') from error
     if result.returncode:
         raise RuntimeError(f'Builder launcher exited with status {result.returncode} for {name}. Inspect its output and any remaining terminal before retrying.')
+    if muse_identity is not None:
+        _record_muse_launch(_archive_directory() if archive is None else archive, name, muse_identity[0], muse_identity[1])
     return {'build': build, 'builder': selected, 'terminal': name,
             'program': program.executable, 'environment': program.environment,
             'build_log': str(log_path),
+            **({'model': muse_identity[0], 'effort': muse_identity[1]} if muse_identity is not None else {}),
             'permissions': 'codex allowlist; approval never' if permission_args else 'Builder runs with its own permissions',
             **({'network': 'on' if allowances.network else 'off'} if permission_args else {})}
 
