@@ -29,6 +29,10 @@ are a visible configuration error; do not silently choose one.
   forces it once regardless of the other settings.
 - `builder: self | <builder-table name>`, default `self`: select who executes `onebuild`.
   OnePlan reads settings but does not dispatch a Builder.
+- `build_logs: <path>`, default `logs`: directory the Builder writes its log file to, relative to
+  the root of the checkout the Builder runs in when not absolute. The Builder log file for a build
+  is `<build_logs>/<ID>.build.log`, or `<build_logs>/<ID>.redo<n>.build.log` for a redo. A project
+  can relocate it by setting `build_logs` in its agent instructions or system config.
 
 Use `builder: <name>` as the invocation override; OneBuild passes it as `dispatch.py --builder <name>`.
 
@@ -101,10 +105,16 @@ Running `/onebuild` also approves its named plan. The agent running OneBuild set
 and commits it with the author's answers as `<TAG><n>: Approve the plan` before dispatching or before the first patch.
 When that approval is already committed, preserve it without an empty commit. Preserve an already-approved build's grants and answer conditions.
 
-### Builder's section and relaunching
+### Builder log file and relaunching
 
-The Builder owns the build's `**Builder log.**` section and writes logfmt lines there for build-level
-verification, capped attempts and being stuck. Order a line's keys by importance to the author: `event` first,
+The Builder writes its log to `<build_logs>/<ID>.build.log`, or `<build_logs>/<ID>.redo<n>.build.log`
+for a redo, where `build_logs` is a OneSpec setting (default `logs` relative to the root of the checkout
+the Builder runs in). On its first write the Builder creates that directory with a `.gitignore` holding
+`*`, so the logs stay out of git without editing the project's ignore file. The build record's
+`**Builder log.**` section holds only that path, which the Planner writes when it plans the build.
+The Builder writes one logfmt line per outcome — a patch's verification, a dependency check, an attempt,
+being stuck, resuming, the final acceptance or the hand-off. Quoted command output goes to the evidence
+file the line names. Order a line's keys by importance to the author: `event` first,
 then `message` with free text saying what was checked, attempted or blocked, then the outcome (`result` or
 `verdict`, then `error`, counts or the attempt), then the remaining details, and end with `time`. Leave out keys
 the section already implies, such as `build`; put context the author rarely needs after the details.
@@ -124,14 +134,14 @@ event=accept message="final acceptance" verdict=pass passed=42 failed=0 skipped=
 
 A stuck Builder reports to the Planner in chat when watched or with an `event=stuck` line, then stops.
 This makes an unplanned checkpoint: if the author must act, only the Planner writes the author item.
-The Planner reads the Builder's section and new commits when it stops, relaunches when it made progress,
+The Planner reads the Builder log file and new commits when it stops, relaunches when it made progress,
 and raises the issue with the author when it did not. Relaunch as often as progress needs, with no limit;
 an operation's attempt cap still applies across relaunches.
 
-Before performing a capped operation, record its attempt in the Builder's section so an early failure still
+Before performing a capped operation, record its attempt in the Builder log so an early failure still
 counts. Check outside dependencies first as described in Build evidence and capped attempts.
 
-One writer at a time: the Planner writes the plan and review, the Builder commits and writes its section,
+One writer at a time: the Planner writes the plan and review, the Builder commits and writes its log file,
 and the author writes answers at the checkpoint. No locks or restore logic are needed.
 
 ### Terminal hand-off
@@ -188,7 +198,7 @@ for it before a retry. Apply this rule with both author-item and checkpoint-comm
    by absolute path, the change spec and build ID, and `builder: self` to prevent a loop.
    After reporting the terminal name, follow Terminal hand-off. **Stop this invocation** if
    background resumption is unavailable, after saying you are not watching. Do not implement the
-   delegated build; the Planner reads its section and commits, then relaunches on progress or
+   delegated build; the Planner reads its log file and commits, then relaunches on progress or
    raises the issue with the author. Projects with checkpoint commands keep their existing channel.
 
    The launcher is an argument template, not a shell expression. Each of `{name}`, `{cwd}`,
@@ -252,7 +262,8 @@ Each build record contains these parts in order:
 3. Acceptance
 4. Author actions at completion
 5. Patches
-6. Builder log
+6. Builder log — only the path to the gitignored Builder log file
+   (`<build_logs>/<ID>.build.log`); the file itself holds the logfmt lines
 7. Review
 
 A patch is one coherent, verified change; inside a build it lands as exactly one commit named `<TAG><n>.<k>`, the same string as its commit subject. Patch numbers restart at 1 for each build.
@@ -270,10 +281,13 @@ is a build not delivered.
    its accept command unchanged: it asks nothing. An unanswered required action stops the run;
    report it without answering or routing around it. Build-level verification beyond the patches'
    runs only when the plan names it. No step re-runs a check that already ran on the same code.
-7. **Record final acceptance in the Builder log.** Write logfmt lines in the build's
-   `**Builder log.**`: command, head, tree, verdict, counts and evidence path, together with the
-   per-check outcomes. Use the shared Builder log format; keep environment details and the script hash
-   in the evidence file it names. Raw evidence stays outside the repository.
+7. **Record final acceptance in the Builder log file.** Write logfmt lines in
+   `<build_logs>/<ID>.build.log` (or `<ID>.redo<n>.build.log`): command, head, tree, verdict, counts
+   and evidence path, together with the per-check outcomes. Use the shared Builder log format;
+   quoted command output belongs in the evidence file the line names, not in the log itself. Keep
+   environment details and the script hash in the evidence file it names. Raw evidence stays
+   outside the repository, and the final acceptance does not repeat a live check a patch already
+   recorded on code unchanged since.
    Acceptance inherits the live/external rule: green alone does not pass a live claim.
 8. **Name every live clause still open**, and what remains to observe it. A
    build whose live clause is unobserved is reported open, not complete.

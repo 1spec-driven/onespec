@@ -48,7 +48,8 @@ Each build record contains these parts in order:
 3. Acceptance
 4. Author actions at completion
 5. Patches
-6. Builder log
+6. Builder log — only the path to the gitignored Builder log file
+   (`<build_logs>/<ID>.build.log`); the file itself holds the logfmt lines
 7. Review
 
 A patch is one coherent, verified change; inside a build it lands as exactly one commit named `<TAG><n>.<k>`, the same string as its commit subject. Patch numbers restart at 1 for each build.
@@ -72,6 +73,10 @@ are a visible configuration error; do not silently choose one.
   forces it once regardless of the other settings.
 - `builder: self | <builder-table name>`, default `self`: select who executes `onebuild`.
   OnePlan reads settings but does not dispatch a Builder.
+- `build_logs: <path>`, default `logs`: directory the Builder writes its log file to, relative to
+  the root of the checkout the Builder runs in when not absolute. The Builder log file for a build
+  is `<build_logs>/<ID>.build.log`, or `<build_logs>/<ID>.redo<n>.build.log` for a redo. A project
+  can relocate it by setting `build_logs` in its agent instructions or system config.
 
 Use `builder: <name>` as the invocation override; OneBuild passes it as `dispatch.py --builder <name>`.
 
@@ -144,10 +149,16 @@ Running `/onebuild` also approves its named plan. The agent running OneBuild set
 and commits it with the author's answers as `<TAG><n>: Approve the plan` before dispatching or before the first patch.
 When that approval is already committed, preserve it without an empty commit. Preserve an already-approved build's grants and answer conditions.
 
-### Builder's section and relaunching
+### Builder log file and relaunching
 
-The Builder owns the build's `**Builder log.**` section and writes logfmt lines there for build-level
-verification, capped attempts and being stuck. Order a line's keys by importance to the author: `event` first,
+The Builder writes its log to `<build_logs>/<ID>.build.log`, or `<build_logs>/<ID>.redo<n>.build.log`
+for a redo, where `build_logs` is a OneSpec setting (default `logs` relative to the root of the checkout
+the Builder runs in). On its first write the Builder creates that directory with a `.gitignore` holding
+`*`, so the logs stay out of git without editing the project's ignore file. The build record's
+`**Builder log.**` section holds only that path, which the Planner writes when it plans the build.
+The Builder writes one logfmt line per outcome — a patch's verification, a dependency check, an attempt,
+being stuck, resuming, the final acceptance or the hand-off. Quoted command output goes to the evidence
+file the line names. Order a line's keys by importance to the author: `event` first,
 then `message` with free text saying what was checked, attempted or blocked, then the outcome (`result` or
 `verdict`, then `error`, counts or the attempt), then the remaining details, and end with `time`. Leave out keys
 the section already implies, such as `build`; put context the author rarely needs after the details.
@@ -167,14 +178,14 @@ event=accept message="final acceptance" verdict=pass passed=42 failed=0 skipped=
 
 A stuck Builder reports to the Planner in chat when watched or with an `event=stuck` line, then stops.
 This makes an unplanned checkpoint: if the author must act, only the Planner writes the author item.
-The Planner reads the Builder's section and new commits when it stops, relaunches when it made progress,
+The Planner reads the Builder log file and new commits when it stops, relaunches when it made progress,
 and raises the issue with the author when it did not. Relaunch as often as progress needs, with no limit;
 an operation's attempt cap still applies across relaunches.
 
-Before performing a capped operation, record its attempt in the Builder's section so an early failure still
+Before performing a capped operation, record its attempt in the Builder log so an early failure still
 counts. Check outside dependencies first as described in Build evidence and capped attempts.
 
-One writer at a time: the Planner writes the plan and review, the Builder commits and writes its section,
+One writer at a time: the Planner writes the plan and review, the Builder commits and writes its log file,
 and the author writes answers at the checkpoint. No locks or restore logic are needed.
 
 ### Terminal hand-off
@@ -241,11 +252,13 @@ Skip if this is the first build of the change spec. The previous build may have 
 - For a live step added during review, apply Step 2's outside-repository assumption check
   and record what proved it before requesting authorization.
 - Reflect: if the build seriously drifted from its plan, propose a process change.
-- After the review, read the reviewed build's `event=start` Builder log line and run
-  `python3 <absolute-skill-directory>/dispatch.py --close <terminal>` for its recorded terminal.
-  With no `launcher.close`, name the terminal as left open. If the build records no terminal,
-  say so; never guess a terminal name. A failed close is a visible error; report its output
-  and the terminal to inspect before retrying.
+- After the review, read every `event=start` line from the reviewed build's Builder log file
+  (`<build_logs>/<ID>.build.log`, and the redo file when reviewing a redo) and run
+  `python3 <absolute-skill-directory>/dispatch.py --close <terminal>` for each terminal they
+  name. With no `launcher.close`, name the terminals as left open. A missing log file is a
+  visible error naming the path. If the log file records no terminal, say so; never guess a
+  terminal name. A failed close is a visible error; report its output and the terminal to
+  inspect before retrying.
 
 ### Record the previous build's assessment
 
@@ -355,6 +368,9 @@ assessment now and print it with the plan and observed answer count at the check
   the question.
 - For each acceptance clause, ask who can execute it. A clause only the author can discharge (a write to a personal account, a production change, a physical observation, a paid call, a credential the agent does not hold) goes in an "Author actions at completion" section of the build, beside the patches rather than inside the acceptance prose. Name each action, who does it, and the clause it discharges. Shape it for a human: one reviewable file beats many interactive prompts. With checkpoint commands, an authorization is an authorize question and a verification is a review question; the section lists them.
 - Assign the next sequential build number under the change spec's tag, e.g. `LC1`, at planning time only; backlog items carry no numbers. The number stays with the build.
+- Write the build's Builder log path in its `**Builder log.**` section (for example
+  `logs/<ID>.build.log`, or the resolved `build_logs` path for a redo suffix when relevant);
+  the Builder creates the log directory's `.gitignore` on its first write.
 
 For each approved live step that writes outside the checkout, write one
 `ALLOW: write <absolute path>` line in its build record (home expansion is supported).

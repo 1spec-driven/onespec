@@ -94,11 +94,29 @@ def command_words(value: str, *, windows: bool | None = None) -> list[str]:
     return words
 
 
+def validate_build_logs(settings: dict, location: Path) -> None:
+    value = settings.get('build_logs')
+    if value is not None and (not isinstance(value, str) or not value.strip()):
+        raise ValueError(f'Invalid build_logs setting in {location}; supply a non-empty path.')
+
+
+def build_logs_setting(settings: dict, location: Path) -> str:
+    validate_build_logs(settings, location)
+    value = settings.get('build_logs', 'logs')
+    if not isinstance(value, str):
+        raise ValueError(f'Invalid build_logs setting in {location}; supply a path.')
+    value = value.strip()
+    if not value:
+        raise ValueError(f'Invalid build_logs setting in {location}; supply a non-empty path.')
+    return value
+
+
 def validate_settings(settings: dict, location: Path) -> None:
     if not isinstance(settings, dict):
         raise ValueError(f'settings must be a table in {location}')
     if settings.get('review', 'on-demand') not in ('always', 'on-demand', 'never'):
         raise ValueError(f'Unsupported review setting in {location}: {settings["review"]}')
+    validate_build_logs(settings, location)
     builder_settings(settings, location)
 
 
