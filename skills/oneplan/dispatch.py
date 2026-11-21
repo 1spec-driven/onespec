@@ -14,16 +14,16 @@ from pathlib import Path
 if __package__:
     from .authoritems import open_items
     from .build_sections import build_sections, find_build_section
-    from .config import builder_commands, builder_settings, close_words, command_for_builder, command_words as _words, launcher_words, read_config, resolve_builder_program, review_words, validate_settings, wait_words
+    from .config import builder_commands, builder_settings, build_logs_setting, close_words, command_for_builder, command_words as _words, launcher_words, read_config, resolve_builder_program, review_words, validate_settings, wait_words
 else:
     sys.dont_write_bytecode = True
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     from authoritems import open_items
     from build_sections import build_sections, find_build_section
-    from config import builder_commands, builder_settings, close_words, command_for_builder, command_words as _words, launcher_words, read_config, resolve_builder_program, review_words, validate_settings, wait_words
+    from config import builder_commands, builder_settings, build_logs_setting, close_words, command_for_builder, command_words as _words, launcher_words, read_config, resolve_builder_program, review_words, validate_settings, wait_words
 
 _MAX_INPUT_BYTES = 1024 * 1024
-_KEYS = ('review', 'builder')
+_KEYS = ('review', 'builder', 'build_logs')
 _REVIEW_TIMEOUT = 30 * 60
 _MAX_REVIEW_BYTES = 1024 * 1024
 _COUNTS = re.compile(r'core=[0-9]+/[0-9]+/[0-9]+ project=[0-9]+/[0-9]+/[0-9]+')
@@ -63,13 +63,32 @@ def _project_settings(cwd: Path) -> dict[str, str]:
             section = re.split(r'(?m)^#{1,2} ', text[heading.end():], maxsplit=1)[0]
             if re.search(r'(?m)^\s*(?:-\s*)?executor:', section):
                 raise ValueError(f'Retired executor: setting in {path}; use builder:.')
-            for key, value in re.findall(r'(?m)^\s*(?:-\s*)?(review|builder):\s*([^\n]+)', section):
+            for key, value in re.findall(r'(?m)^\s*(?:-\s*)?(review|builder|build_logs):\s*([^\n]+)', section):
                 value = value.strip().strip('`')
                 if key in local and local[key] != value:
                     raise ValueError(f'Conflicting OneSpec {key} settings in {directory}; reconcile AGENTS.md and CLAUDE.md.')
                 local[key] = value
         resolved.update(builder_settings(local, directory))
+        # Validate build_logs per project level too so a malformed project setting fails before dispatch.
+        build_logs_setting(local, directory)
     return resolved
+
+
+def _checkout_root(cwd: Path) -> Path:
+    for directory in (cwd.resolve(), *cwd.resolve().parents):
+        if (directory / '.git').exists():
+            return directory
+    return cwd.resolve()
+
+
+def _build_log(cwd: Path, configured: str, build: str, redo: int) -> tuple[Path, Path]:
+    configured_path = Path(configured).expanduser()
+    if configured_path.is_absolute():
+        directory = configured_path
+    else:
+        directory = _checkout_root(cwd) / configured_path
+    filename = f'{build}.build.log' if not redo else f'{build}.redo{redo}.build.log'
+    return directory, directory / filename
 
 
 def _build_id(spec: Path) -> str:
@@ -108,7 +127,7 @@ def _allowances(spec: Path, build: str) -> _Allowances:
     return _Allowances(tuple(dict.fromkeys(paths)), network)
 
 
-def _codex_permissions(cwd: Path, allowances: _Allowances) -> list[str]:
+def _codex_permissions(cwd: Path, allowances: _Allowances, log_dir: Path | None = None) -> list[str]:
     try:
         result = subprocess.run(['git', '-C', str(cwd), 'rev-parse', '--path-format=absolute', '--git-common-dir'],
                                 capture_output=True, text=True, timeout=30)
@@ -119,7 +138,8 @@ def _codex_permissions(cwd: Path, allowances: _Allowances) -> list[str]:
     common = Path(result.stdout.strip())
     if not result.stdout.strip() or not common.is_absolute():
         raise ValueError(f'Cannot identify an absolute repository git directory in {cwd}.')
-    filesystem = ', '.join(f'{json.dumps(str(path))}="write"' for path in dict.fromkeys([common, *allowances.write_paths]))
+    extra = [log_dir] if log_dir is not None else []
+    filesystem = ', '.join(f'{json.dumps(str(path))}="write"' for path in dict.fromkeys([common, *allowances.write_paths, *extra]))
     network = ', network={enabled=true}' if allowances.network else ''
     profile = 'permissions.onespec-build={extends=":workspace", filesystem={' + filesystem + '}' + network + '}'
     return ['-c', 'approval_policy="never"', '-c', profile, '-c', 'default_permissions="onespec-build"']
@@ -150,15 +170,17 @@ def launch(spec: Path, *, skill: Path, builder: str | None = None, executor: str
     settings.update(builder_settings(override, Path('invocation')))
     validate_settings(settings, location)
     selected = settings['builder']
+    build_logs = build_logs_setting(settings, location)
+    log_directory, log_path = _build_log(cwd, build_logs, build, redo)
     table = builder_commands(data, location)
     allowances = _Allowances(()) if redo else _allowances(spec, build)
     if selected == 'self':
-        return {'build': build, 'builder': 'self'}
+        return {'build': build, 'builder': 'self', 'build_log': str(log_path)}
     if selected not in table:
         raise ValueError(f'Unknown builder {selected!r} in {location}; configure builders.{selected}.command.')
     entry = table[selected]
     builder_command = command_for_builder(selected, entry, location)
-    permission_args = _codex_permissions(cwd, allowances) if entry.get('permissions') == 'codex' else []
+    permission_args = _codex_permissions(cwd, allowances, log_directory) if entry.get('permissions') == 'codex' else []
     launcher = data.get('launcher', {})
     template = launcher.get('command') if isinstance(launcher, dict) else None
     if not isinstance(template, str) or not template.strip():
@@ -184,6 +206,7 @@ def launch(spec: Path, *, skill: Path, builder: str | None = None, executor: str
         raise RuntimeError(f'Builder launcher exited with status {result.returncode} for {name}. Inspect its output and any remaining terminal before retrying.')
     return {'build': build, 'builder': selected, 'terminal': name,
             'program': program.executable, 'environment': program.environment,
+            'build_log': str(log_path),
             'permissions': 'codex allowlist; approval never' if permission_args else 'Builder runs with its own permissions',
             **({'network': 'on' if allowances.network else 'off'} if permission_args else {})}
 

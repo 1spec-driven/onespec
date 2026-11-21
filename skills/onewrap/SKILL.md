@@ -48,7 +48,8 @@ Each build record contains these parts in order:
 3. Acceptance
 4. Author actions at completion
 5. Patches
-6. Builder log
+6. Builder log — only the path to the gitignored Builder log file
+   (`<build_logs>/<ID>.build.log`); the file itself holds the logfmt lines
 7. Review
 
 A patch is one coherent, verified change; inside a build it lands as exactly one commit named `<TAG><n>.<k>`, the same string as its commit subject. Patch numbers restart at 1 for each build.
