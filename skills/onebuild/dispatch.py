@@ -6,20 +6,24 @@ import math
 import re
 import subprocess
 import sys
+import threading
 import uuid
 from pathlib import Path
 
 if __package__:
     from .authoritems import open_items
-    from .config import builder_commands, builder_settings, close_words, command_for_builder, command_words as _words, launcher_words, read_config, resolve_builder_program, validate_settings, wait_words
+    from .config import builder_commands, builder_settings, close_words, command_for_builder, command_words as _words, launcher_words, read_config, resolve_builder_program, review_words, validate_settings, wait_words
 else:
     sys.dont_write_bytecode = True
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     from authoritems import open_items
-    from config import builder_commands, builder_settings, close_words, command_for_builder, command_words as _words, launcher_words, read_config, resolve_builder_program, validate_settings, wait_words
+    from config import builder_commands, builder_settings, close_words, command_for_builder, command_words as _words, launcher_words, read_config, resolve_builder_program, review_words, validate_settings, wait_words
 
 _MAX_INPUT_BYTES = 1024 * 1024
 _KEYS = ('review', 'builder')
+_REVIEW_TIMEOUT = 30 * 60
+_MAX_REVIEW_BYTES = 1024 * 1024
+_COUNTS = re.compile(r'core=[0-9]+/[0-9]+/[0-9]+ project=[0-9]+/[0-9]+/[0-9]+')
 
 
 def _text(path: Path) -> str:
@@ -225,12 +229,99 @@ def close_terminal(name: str, *, config: Path | None = None) -> dict[str, str | 
     return {'terminal': name, 'reason': 'terminal closed', 'exit_code': result.returncode}
 
 
+def _review_range(cwd: Path, build: str) -> str:
+    if not re.fullmatch(r'[A-Z]{2,}[0-9]+', build):
+        raise ValueError(f'Invalid build ID: {build}')
+    result = subprocess.run(['git', '-C', str(cwd), 'log', '--reverse', '--topo-order', '--format=%H%x00%P%x00%s'],
+                            capture_output=True, text=True, timeout=30)
+    if result.returncode:
+        raise ValueError(f'Cannot read build commits in {cwd}: {result.stderr.strip()}')
+    first = last = None
+    for line in result.stdout.splitlines():
+        commit, parents, subject = line.split('\0', 2)
+        if re.match(re.escape(build) + r'\.[0-9]+:', subject):
+            if first is None and subject.startswith(build + '.1:'):
+                first = parents.split()[0] if parents else None
+            last = commit
+    if first is None or last is None:
+        raise ValueError(f'Cannot find commits for build {build} with a parent before its first patch in {cwd}.')
+    return f'{first}..{last}'
+
+
+def _review_output(command: list[str], cwd: Path) -> str:
+    expired = threading.Event()
+    with subprocess.Popen(command, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT) as process:
+        def expire() -> None:
+            if process.poll() is None:
+                expired.set()
+                try:
+                    process.kill()
+                except ProcessLookupError:
+                    pass  # The process exited between the status check and termination.
+        timer = threading.Timer(_REVIEW_TIMEOUT, expire)
+        timer.start()
+        try:
+            output = process.stdout.read(_MAX_REVIEW_BYTES + 1)
+            if len(output) > _MAX_REVIEW_BYTES:
+                raise ValueError('review output is too large; reduce the report and retry')
+            code = process.wait()
+            if expired.is_set():
+                raise ValueError('review timed out after 30 minutes')
+            text = output.decode('utf-8')
+            if code:
+                raise ValueError(f'review exited with status {code}: {text.strip()}')
+            return text
+        finally:
+            timer.cancel()
+            timer.join()
+            if process.poll() is None:
+                process.kill()
+            process.wait()
+
+
+def review(spec: Path, build: str, *, config: Path | None = None, cwd: Path | None = None,
+           checklist: Path | None = None) -> str:
+    cwd = Path.cwd() if cwd is None else cwd
+    location, data = read_config(config)
+    template = data.get('review', {}).get('command')
+    if template is None:
+        raise ValueError(f'No review.command in {location}; the planning model reviews the checklist.')
+    words = review_words(template)
+    _text(spec)
+    checklist = Path(__file__).with_name('maintainability.md') if checklist is None else checklist
+    if not checklist.is_file():
+        raise ValueError(f'Cannot find the maintainability checklist {checklist}; use oneplan\'s bundled dispatch.py.')
+    commit_range = _review_range(cwd, build)
+    prompt = (f'Review build {build} in change spec {spec.resolve()}. Inspect the entire git diff {commit_range}. '
+              f'Read and apply the maintainability checklist at {checklist.resolve()} and the project agent instructions. '
+              'Change no files. Inspect code only; do not run tests or external commands beyond read-only git inspection. '
+              'Run git from the current directory without git -C. Exclude generated, vendored and lock files. '
+              f'Print one canonical logfmt line per finding, starting exactly with: onespec-finding build={build} check=<core ID or project> '
+              'severity=<high, medium or low> location=<file:line> note=<explanation>; '
+              'add rule=<exact project rule> only for project findings. Quote values containing spaces with double quotes. '
+              'Use actual values, never placeholders. Finish with exactly one counts line: '
+              'core=<high>/<medium>/<low> project=<high>/<medium>/<low>, using non-negative integers. '
+              'Print findings and counts as plain text with no Markdown fences, headings or prose. '
+              'The very last output line must be the counts line, with nothing after it. '
+              'Print these lines in your final answer so they are retained in the host log.')
+    command = [prompt if word == '{prompt}' else word for word in words]
+    try:
+        output = _review_output(command, cwd)
+        lines = output.rstrip().splitlines()
+        if not lines or not _COUNTS.fullmatch(lines[-1]):
+            raise ValueError(f'missing final counts line: core=h/m/l project=h/m/l; reviewer output:\n{output}')
+    except (OSError, ValueError) as error:
+        raise RuntimeError(f'Reviewer command {template!r} failed: {error}') from error
+    return output
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description='Dispatch a planned onebuild through its configured launcher.')
     parser.add_argument('spec', type=Path, nargs='?')
     terminal = parser.add_mutually_exclusive_group()
     terminal.add_argument('--wait', metavar='TERMINAL')
     terminal.add_argument('--close', metavar='TERMINAL')
+    terminal.add_argument('--review', nargs=2, metavar=('SPEC', 'BUILD'))
     parser.add_argument('--seconds', type=float, default=60)
     parser.add_argument('--builder')
     parser.add_argument('--executor', help=argparse.SUPPRESS)
@@ -238,7 +329,12 @@ def main() -> None:
     parser.add_argument('--name')
     args = parser.parse_args()
     try:
-        if args.close is not None:
+        if args.review is not None:
+            if args.spec is not None:
+                parser.error('Do not pass a positional change spec with --review.')
+            print(review(Path(args.review[0]), args.review[1], config=args.config), end='')
+            return
+        elif args.close is not None:
             if args.spec is not None:
                 parser.error('Do not pass a change spec with --close.')
             result = close_terminal(args.close, config=args.config)

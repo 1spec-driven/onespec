@@ -85,6 +85,11 @@ directory and the current build's `ALLOW: write <path>` entries writable. Paths 
 absolute after home expansion; spaces and quotes remain literal. A relative path or an
 unknown permissions adapter stops dispatch before starting a Builder. Without `permissions`,
 dispatch reports that the Builder runs with its own permissions.
+Optional `[review] command` selects one fixed reviewer for maintainability checks. Its argument
+template includes `{prompt}` exactly once as a separate argument and runs without a shell,
+for example `claude -p --model claude-sonnet-5-5 {prompt}`. Choose read-only tools in the command.
+Setup and dispatch validate the template before starting work. The reviewer has a 30-minute
+timeout and a 1 MiB output limit; a failed command or missing final counts line is a visible error.
 Optional `[launcher] wait` observes a dispatched terminal using `{name}` once as a separate argument.
 Optional `[launcher] close` closes it after review, also using `{name}` once as a separate argument.
 Optional `[launcher] which` checks Builder programs in the launcher's environment, with `{program}`
@@ -248,11 +253,17 @@ is not a field in the report lines.
 
 
 Run the checklist only when the resolved review setting requires it or `/oneplan review`
-was requested. When it runs, load onereview through the host's normal skill mechanism when available,
-keep the planning model as reviewer, and read [the maintainability checklist](maintainability.md)
-and assess the entire build diff, including code the review subsequently fixed. Report core
-and project severities separately. Scoring does not widen acceptance fixes: present other
-findings to the author. Omit maintainability and findings when the checklist did not run.
+was requested. When it runs and system config sets `[review] command`, run
+`python3 <absolute-skill-directory>/dispatch.py --review <spec> <ID>`. The helper finds the
+build's commit range and names [the maintainability checklist](maintainability.md)
+in its prompt. It prints the reviewer's findings and a final `core=h/m/l project=h/m/l` line.
+Copy those counts into the `onespec-score` line; the reviewer's session retains the findings
+under its host model. A nonzero exit, timeout or missing counts line stops the review with a
+visible error. Without `[review] command`, say that the planning model is reviewing, load
+onereview through the host's normal skill mechanism when available, and assess the entire
+build diff, including code the review subsequently fixed. Report core and project severities
+separately. Scoring does not widen acceptance fixes: present other findings to the author.
+Omit maintainability and findings when the checklist did not run.
 
 ### Canonical telemetry reports
 
