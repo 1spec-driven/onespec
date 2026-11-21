@@ -45,6 +45,6 @@ def build_sections(text: str, source: Path) -> list[BuildSection]:
 
 def find_build_section(text: str, build: str, source: Path) -> BuildSection:
     matches = [section for section in build_sections(text, source) if section.build == build]
-    if len(matches) != 1:
-        raise ValueError(f'Expected exactly one heading for build {build} in {source}; found {len(matches)}.')
+    if not matches:
+        raise ValueError(f'Cannot find a heading for build {build} in {source}.')
     return matches[0]
