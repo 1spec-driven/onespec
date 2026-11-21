@@ -299,10 +299,10 @@ def review(spec: Path, build: str, *, config: Path | None = None, cwd: Path | No
            checklist: Path | None = None) -> str:
     cwd = Path.cwd() if cwd is None else cwd
     location, data = read_config(config)
-    template = data.get('review', {}).get('command')
-    if template is None:
-        raise ValueError(f'No review.command in {location}; the planning model reviews the checklist.')
-    words = review_words(template)
+    model = data.get('review', {}).get('model')
+    if model is None:
+        raise ValueError(f'No review.model in {location}; the planning model reviews the checklist.')
+    words = review_words(model)
     _text(spec)
     checklist = Path(__file__).with_name('maintainability.md') if checklist is None else checklist
     if not checklist.is_file():
@@ -322,12 +322,17 @@ def review(spec: Path, build: str, *, config: Path | None = None, cwd: Path | No
               'Print these lines in your final answer so they are retained in the host log.')
     command = [prompt if word == '{prompt}' else word for word in words]
     try:
-        output = _review_output(command, cwd)
+        response = json.loads(_review_output(command, cwd))
+        if isinstance(response, dict) and response.get('is_error'):
+            raise ValueError(f'reviewer failed: {response.get("result", "no error details")}')
+        if not isinstance(response, dict) or not isinstance(response.get('result'), str):
+            raise ValueError('reviewer returned no successful text result')
+        output = response['result']
         lines = output.rstrip().splitlines()
         if not lines or not _COUNTS.fullmatch(lines[-1]):
             raise ValueError(f'missing final counts line: core=h/m/l project=h/m/l; reviewer output:\n{output}')
     except (OSError, ValueError) as error:
-        raise RuntimeError(f'Reviewer command {template!r} failed: {error}') from error
+        raise RuntimeError(f'Claude reviewer model {model!r} failed: {error}') from error
     return output
 
 
