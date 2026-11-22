@@ -38,6 +38,7 @@ _MAX_REVIEW_BYTES = 1024 * 1024
 _COUNTS = re.compile(r'(?:[A-Za-z]+ )?core=(?P<core>[0-9]+/[0-9]+/[0-9]+) '
                      r'project=(?P<project>[0-9]+/[0-9]+/[0-9]+)')
 _FINDING = re.compile(r'^onespec-finding build=\S+ check=(\S+) severity=(high|medium|low)(?=\s|$)')
+_LOCATION = re.compile(r'location=(?:"((?:[^"\\]|\\.)*)"|([^\s]+))')
 _SEVERITIES = ('high', 'medium', 'low')
 
 
@@ -417,6 +418,40 @@ def _validate_review_counts(output: str) -> None:
                          f'but findings count to {actual}')
 
 
+def _finding_location(line: str) -> tuple[str, str, int]:
+    match = _LOCATION.search(line)
+    if match is None:
+        raise ValueError(f'reviewer finding has no location: {line}')
+    raw = match[1] if match[1] is not None else match[2]
+    if match[1] is not None:
+        raw = re.sub(r'\\(["\\])', lambda escape: escape[1], raw)
+    path, separator, number = raw.rpartition(':')
+    if not separator or not path or not number.isdigit() or int(number) < 1:
+        raise ValueError(f'reviewer finding location {raw} is not a file and positive line number: {line}')
+    return raw, path, int(number)
+
+
+def _validate_review_locations(output: str, cwd: Path, head: str) -> None:
+    for line in output.rstrip().splitlines():
+        if not line.startswith('onespec-finding '):
+            continue
+        raw, path, number = _finding_location(line)
+        if Path(path).is_absolute() or '..' in Path(path).parts:
+            raise ValueError(f'reviewer finding location {raw} is outside the repository: {line}')
+        try:
+            result = subprocess.run(['git', '-C', str(cwd), 'show', f'{head}:{path}'],
+                                    capture_output=True, timeout=30)
+        except (OSError, subprocess.TimeoutExpired) as error:
+            raise ValueError(f'Cannot check reviewer finding location {raw} at {head}: {error}: {line}') from error
+        if result.returncode:
+            detail = result.stderr.decode('utf-8', errors='replace').strip()
+            raise ValueError(f'reviewer finding location {raw} does not exist at {head}: {line}: {detail}')
+        lines = result.stdout.decode('utf-8', errors='replace').splitlines()
+        if number > len(lines):
+            raise ValueError(f'reviewer finding location {raw} is past the end of {path} at {head} '
+                             f'({len(lines)} lines): {line}')
+
+
 def review(spec: Path, build: str, *, config: Path | None = None, cwd: Path | None = None,
            checklist: Path | None = None) -> str:
     cwd = Path.cwd() if cwd is None else cwd
@@ -438,6 +473,7 @@ def review(spec: Path, build: str, *, config: Path | None = None, cwd: Path | No
               f'{_text(checklist)}\n\n'
               f'Print one canonical logfmt line per finding, starting exactly with: onespec-finding build={build} check=<core ID or project> '
               'severity=<high, medium or low> location=<file:line> note=<explanation>. '
+              "Give each location as a repository-relative path:line in the file at the build's last commit, never a diff line number. "
               'Append rule=<exact project rule> for project findings. Quote values containing spaces with double quotes. '
               'Use actual values, never placeholders. After drafting the final answer, tally the findings you print. '
               'For each line with check=project, add one to the matching project severity. '
@@ -456,6 +492,7 @@ def review(spec: Path, build: str, *, config: Path | None = None, cwd: Path | No
             raise ValueError('reviewer returned no successful text result')
         output = response['result']
         _validate_review_counts(output)
+        _validate_review_locations(output, cwd, commit_range.rsplit('..', 1)[-1])
     except (OSError, ValueError) as error:
         raise RuntimeError(f'Claude reviewer model {model!r} failed: {error}') from error
     return output
