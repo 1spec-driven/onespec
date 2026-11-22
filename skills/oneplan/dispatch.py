@@ -175,25 +175,19 @@ def resolve_muse_effort(builder_command: str, settings_path: Path | None = None)
     return model, 'unknown'
 
 
-def _is_muse_builder(selected: str, builder_command: str) -> bool:
-    if selected == 'muse':
-        return True
-    try:
-        words = _words(builder_command)
-    except ValueError:
-        return False
-    return bool(words) and Path(words[0]).name == 'muse'
-
-
 def _record_muse_launch(archive: Path, terminal: str, model: str, effort: str) -> None:
     record = {'terminal': terminal, 'host': 'muse', 'model': model, 'effort': effort,
               'started_at': datetime.now(timezone.utc).isoformat()}
+    line = json.dumps(record)
+    path = archive / 'launches.jsonl'
     try:
         archive.mkdir(parents=True, exist_ok=True)
-        with (archive / 'launches.jsonl').open('a', encoding='utf-8') as target:
-            target.write(json.dumps(record) + '\n')
+        with path.open('a', encoding='utf-8') as target:
+            target.write(line + '\n')
     except OSError as error:
-        raise RuntimeError(f'Cannot record Muse launch in {archive / "launches.jsonl"}: {error}') from error
+        raise RuntimeError(f'The launcher started terminal {terminal}, but recording its Muse launch in {path} failed. '
+                           f'{error}\nClose it with the bundled dispatch.py --close {terminal}, or restore write '
+                           f'access and append this JSON line to {path} on a new line.\n{line}') from error
 
 
 def _codex_permissions(cwd: Path, allowances: _Allowances, log_dir: Path | None = None) -> list[str]:
@@ -251,8 +245,12 @@ def launch(spec: Path, *, skill: Path, builder: str | None = None, executor: str
         raise ValueError(f'Unknown builder {selected!r} in {location}; configure builders.{selected}.command.')
     entry = table[selected]
     builder_command = command_for_builder(selected, entry, location)
+    try:
+        builder_words = _words(builder_command)
+    except ValueError as error:
+        raise ValueError(f'Invalid builders.{selected}.command in {location}: {error}') from error
     muse_identity: tuple[str, str] | None = None
-    if _is_muse_builder(selected, builder_command):
+    if selected == 'muse' or Path(builder_words[0]).name == 'muse':
         muse_identity = resolve_muse_effort(builder_command, muse_settings)
     permission_args = _codex_permissions(cwd, allowances, log_directory) if entry.get('permissions') == 'codex' else []
     launcher = data.get('launcher', {})
@@ -270,7 +268,7 @@ def launch(spec: Path, *, skill: Path, builder: str | None = None, executor: str
                  '\nSkip every live step in the original plan. A redo repeats code work only; '
                  'write nothing outside its worktree and temporary directories. '
                  'Log each skipped live step in the Builder log as event=skip message="live step skipped in redo".')
-    values = {'{name}': [name], '{cwd}': [str(cwd.resolve())], '{builder_command}': [*_words(builder_command), *permission_args], '{task}': [task]}
+    values = {'{name}': [name], '{cwd}': [str(cwd.resolve())], '{builder_command}': [*builder_words, *permission_args], '{task}': [task]}
     argv = [argument for word in words for argument in values.get(word, [word])]
     try:
         result = subprocess.run(argv, cwd=cwd, timeout=30)
@@ -425,7 +423,9 @@ def review(spec: Path, build: str, *, config: Path | None = None, cwd: Path | No
         output = response['result']
         lines = output.rstrip().splitlines()
         if not lines or not _COUNTS.fullmatch(lines[-1]):
-            raise ValueError(f'missing final counts line: core=h/m/l project=h/m/l; reviewer output:\n{output}')
+            tail = '\n'.join(lines[-20:])
+            raise ValueError(f'missing final counts line. Expected core=h/m/l project=h/m/l. '
+                             f'Last {min(20, len(lines))} lines of reviewer output:\n{tail}')
     except (OSError, ValueError) as error:
         raise RuntimeError(f'Claude reviewer model {model!r} failed: {error}') from error
     return output
