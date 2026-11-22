@@ -253,6 +253,8 @@ def launch(spec: Path, *, skill: Path, builder: str | None = None, executor: str
         builder_words = _words(builder_command)
     except ValueError as error:
         raise ValueError(f'Invalid builders.{selected}.command in {location}: {error}') from error
+    if not builder_words or not builder_words[0]:
+        raise ValueError(f'Empty command for Builder {selected} in {location}; configure builders.{selected}.command with a program.')
     muse_identity: tuple[str, str] | None = None
     if selected == 'muse' or Path(builder_words[0]).name == 'muse':
         muse_identity = resolve_muse_effort(builder_command, muse_settings)
