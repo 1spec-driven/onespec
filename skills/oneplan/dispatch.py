@@ -35,7 +35,10 @@ _MAX_INPUT_BYTES = 1024 * 1024
 _KEYS = ('review', 'builder', 'build_logs')
 _REVIEW_TIMEOUT = 30 * 60
 _MAX_REVIEW_BYTES = 1024 * 1024
-_COUNTS = re.compile(r'core=[0-9]+/[0-9]+/[0-9]+ project=[0-9]+/[0-9]+/[0-9]+')
+_COUNTS = re.compile(r'(?:[A-Za-z]+ )?core=(?P<core>[0-9]+/[0-9]+/[0-9]+) '
+                     r'project=(?P<project>[0-9]+/[0-9]+/[0-9]+)')
+_FINDING = re.compile(r'^onespec-finding build=\S+ check=(\S+) severity=(high|medium|low)(?=\s|$)')
+_SEVERITIES = ('high', 'medium', 'low')
 
 
 @dataclass(frozen=True)
@@ -388,6 +391,32 @@ def _review_output(command: list[str], cwd: Path) -> str:
             process.wait()
 
 
+def _validate_review_counts(output: str) -> None:
+    lines = output.rstrip().splitlines()
+    reported = _COUNTS.fullmatch(lines[-1]) if lines else None
+    if reported is None:
+        tail = '\n'.join(lines[-20:])
+        raise ValueError(f'missing final counts line. Expected core=h/m/l project=h/m/l. '
+                         f'Last {min(20, len(lines))} lines of reviewer output:\n{tail}')
+
+    counts = {kind: dict.fromkeys(_SEVERITIES, 0) for kind in ('core', 'project')}
+    for line in lines[:-1]:
+        if not line.startswith('onespec-finding '):
+            continue
+        finding = _FINDING.match(line)
+        if finding is None:
+            raise ValueError(f'invalid onespec-finding line. Expected a check and severity in {line!r}')
+        check, severity = finding.groups()
+        counts['project' if check == 'project' else 'core'][severity] += 1
+
+    observed = {kind: tuple(by_severity.values()) for kind, by_severity in counts.items()}
+    declared = {kind: tuple(map(int, reported[kind].split('/'))) for kind in counts}
+    if declared != observed:
+        actual = ' '.join(f'{kind}=' + '/'.join(map(str, values)) for kind, values in observed.items())
+        raise ValueError(f'reviewer reported core={reported["core"]} project={reported["project"]}, '
+                         f'but findings count to {actual}')
+
+
 def review(spec: Path, build: str, *, config: Path | None = None, cwd: Path | None = None,
            checklist: Path | None = None) -> str:
     cwd = Path.cwd() if cwd is None else cwd
@@ -402,13 +431,18 @@ def review(spec: Path, build: str, *, config: Path | None = None, cwd: Path | No
         raise ValueError(f'Cannot find the maintainability checklist {checklist}; use oneplan\'s bundled dispatch.py.')
     commit_range = _review_range(cwd, build)
     prompt = (f'Review build {build} in change spec {spec.resolve()}. Inspect the entire git diff {commit_range}. '
-              f'Read and apply the maintainability checklist at {checklist.resolve()} and the project agent instructions. '
-              'Change no files. Inspect code only; do not run tests or external commands beyond read-only git inspection. '
-              'Run git from the current directory without git -C. Exclude generated, vendored and lock files. '
+              'Apply the maintainability checklist and the project agent instructions. '
+              'Change no files. Inspect code using read-only git commands. Do not run tests. '
+              'Run one git command per call from the current directory, without git -C, pipes or semicolons. '
+              'Exclude generated, vendored and lock files.\n\n'
+              f'{_text(checklist)}\n\n'
               f'Print one canonical logfmt line per finding, starting exactly with: onespec-finding build={build} check=<core ID or project> '
-              'severity=<high, medium or low> location=<file:line> note=<explanation>; '
-              'add rule=<exact project rule> only for project findings. Quote values containing spaces with double quotes. '
-              'Use actual values, never placeholders. Finish with exactly one counts line: '
+              'severity=<high, medium or low> location=<file:line> note=<explanation>. '
+              'Append rule=<exact project rule> for project findings. Quote values containing spaces with double quotes. '
+              'Use actual values, never placeholders. After drafting the final answer, tally the findings you print. '
+              'For each line with check=project, add one to the matching project severity. '
+              'For each other finding line, add one to the matching core severity. '
+              'Verify all six totals against the lines in your final answer, then print exactly one counts line: '
               'core=<high>/<medium>/<low> project=<high>/<medium>/<low>, using non-negative integers. '
               'Print findings and counts as plain text with no Markdown fences, headings or prose. '
               'The very last output line must be the counts line, with nothing after it. '
@@ -421,11 +455,7 @@ def review(spec: Path, build: str, *, config: Path | None = None, cwd: Path | No
         if not isinstance(response, dict) or not isinstance(response.get('result'), str):
             raise ValueError('reviewer returned no successful text result')
         output = response['result']
-        lines = output.rstrip().splitlines()
-        if not lines or not _COUNTS.fullmatch(lines[-1]):
-            tail = '\n'.join(lines[-20:])
-            raise ValueError(f'missing final counts line. Expected core=h/m/l project=h/m/l. '
-                             f'Last {min(20, len(lines))} lines of reviewer output:\n{tail}')
+        _validate_review_counts(output)
     except (OSError, ValueError) as error:
         raise RuntimeError(f'Claude reviewer model {model!r} failed: {error}') from error
     return output
