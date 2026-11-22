@@ -32,6 +32,18 @@ def config_path(home: Path | None = None) -> Path:
     return base / 'onespec/config.toml'
 
 
+def archive_directory(home_dir: Path | None = None) -> Path:
+    """Return the platform log location shared by all telemetry archives."""
+    home = Path.home() if home_dir is None else home_dir
+    if sys.platform == 'darwin':
+        base = home / 'Library' / 'Logs'
+    elif sys.platform == 'win32':
+        base = Path(os.environ.get('LOCALAPPDATA', str(home / 'AppData' / 'Local')))
+    else:
+        base = Path(os.environ.get('XDG_STATE_HOME', str(home / '.local' / 'state')))
+    return base / 'onespec'
+
+
 def read_config(path: Path | None = None) -> tuple[Path, dict]:
     explicit = path is not None or bool(os.environ.get('ONESPEC_CONFIG'))
     location = config_path() if path is None else path
@@ -94,21 +106,11 @@ def command_words(value: str, *, windows: bool | None = None) -> list[str]:
     return words
 
 
-def validate_build_logs(settings: dict, location: Path) -> None:
-    value = settings.get('build_logs')
-    if value is not None and (not isinstance(value, str) or not value.strip()):
-        raise ValueError(f'Invalid build_logs setting in {location}; supply a non-empty path.')
-
-
 def build_logs_setting(settings: dict, location: Path) -> str:
-    validate_build_logs(settings, location)
     value = settings.get('build_logs', 'logs')
-    if not isinstance(value, str):
-        raise ValueError(f'Invalid build_logs setting in {location}; supply a path.')
-    value = value.strip()
-    if not value:
+    if not isinstance(value, str) or not value.strip():
         raise ValueError(f'Invalid build_logs setting in {location}; supply a non-empty path.')
-    return value
+    return value.strip()
 
 
 def validate_settings(settings: dict, location: Path) -> None:
@@ -116,7 +118,6 @@ def validate_settings(settings: dict, location: Path) -> None:
         raise ValueError(f'settings must be a table in {location}')
     if settings.get('review', 'on-demand') not in ('always', 'on-demand', 'never'):
         raise ValueError(f'Unsupported review setting in {location}: {settings["review"]}')
-    validate_build_logs(settings, location)
     builder_settings(settings, location)
 
 
@@ -188,6 +189,7 @@ def validate_system_config() -> tuple[Path, dict[str, BuilderProgram]]:
     try:
         settings = data.get('settings', {})
         validate_settings(settings, location)
+        build_logs_setting(settings, location)
         table = builder_commands(data, location)
         resolved = {}
         for name, entry in table.items():

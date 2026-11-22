@@ -16,7 +16,8 @@ class BuildSection:
 
 
 def build_sections(text: str, source: Path) -> list[BuildSection]:
-    headings: list[tuple[int, int, int, str | None]] = []
+    result = []
+    current: tuple[str, int, int] | None = None
     fence = ''
     position = 0
     for line in text.splitlines(keepends=True):
@@ -29,17 +30,18 @@ def build_sections(text: str, source: Path) -> list[BuildSection]:
         elif heading := _HEADING.match(line.rstrip('\r\n')):
             level = len(heading[1])
             match = _BUILD.match(heading[2]) if 2 <= level <= 4 else None
-            headings.append((position, position + len(line), level, match[1] if match else None))
+            if current is not None and (level <= current[1] or match is not None):
+                build, _, start = current
+                result.append(BuildSection(build, text[start:position]))
+                current = None
+            if match is not None:
+                current = (match[1], level, position + len(line))
         position += len(line)
     if fence:
         raise ValueError(f'Unterminated code fence in {source}.')
-    result = []
-    for index, (_, start, level, build) in enumerate(headings):
-        if build is None:
-            continue
-        end = next((offset for offset, _, next_level, next_build in headings[index + 1:]
-                    if next_level <= level or next_build is not None), len(text))
-        result.append(BuildSection(build, text[start:end]))
+    if current is not None:
+        build, _, start = current
+        result.append(BuildSection(build, text[start:]))
     return result
 
 
@@ -48,3 +50,8 @@ def find_build_section(text: str, build: str, source: Path) -> BuildSection:
     if not matches:
         raise ValueError(f'Cannot find a heading for build {build} in {source}.')
     return matches[0]
+
+
+def is_redo(redo: int) -> bool:
+    """Treat redo zero as the original build."""
+    return redo != 0

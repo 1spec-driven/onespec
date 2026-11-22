@@ -3,7 +3,6 @@
 import argparse
 import json
 import math
-import os
 import re
 import subprocess
 import sys
@@ -15,14 +14,22 @@ from pathlib import Path
 
 if __package__:
     from .authoritems import open_items
-    from .build_sections import build_sections, find_build_section
-    from .config import builder_commands, builder_settings, build_logs_setting, close_words, command_for_builder, command_words as _words, launcher_words, read_config, resolve_builder_program, review_words, validate_settings, wait_words
+    from .build_sections import build_sections, find_build_section, is_redo
+    from .config import (
+        archive_directory, builder_commands, builder_settings, build_logs_setting, close_words,
+        command_for_builder, command_words as _words, launcher_words, read_config,
+        resolve_builder_program, review_words, validate_settings, wait_words,
+    )
 else:
     sys.dont_write_bytecode = True
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     from authoritems import open_items
-    from build_sections import build_sections, find_build_section
-    from config import builder_commands, builder_settings, build_logs_setting, close_words, command_for_builder, command_words as _words, launcher_words, read_config, resolve_builder_program, review_words, validate_settings, wait_words
+    from build_sections import build_sections, find_build_section, is_redo
+    from config import (
+        archive_directory, builder_commands, builder_settings, build_logs_setting, close_words,
+        command_for_builder, command_words as _words, launcher_words, read_config,
+        resolve_builder_program, review_words, validate_settings, wait_words,
+    )
 
 _MAX_INPUT_BYTES = 1024 * 1024
 _KEYS = ('review', 'builder', 'build_logs')
@@ -70,9 +77,9 @@ def _project_settings(cwd: Path) -> dict[str, str]:
                 if key in local and local[key] != value:
                     raise ValueError(f'Conflicting OneSpec {key} settings in {directory}; reconcile AGENTS.md and CLAUDE.md.')
                 local[key] = value
+        if 'build_logs' in local:
+            local['build_logs'] = build_logs_setting(local, directory)
         resolved.update(builder_settings(local, directory))
-        # Validate build_logs per project level too so a malformed project setting fails before dispatch.
-        build_logs_setting(local, directory)
     return resolved
 
 
@@ -89,7 +96,7 @@ def _build_log(cwd: Path, configured: str, build: str, redo: int) -> tuple[Path,
         directory = configured_path
     else:
         directory = _checkout_root(cwd) / configured_path
-    filename = f'{build}.build.log' if not redo else f'{build}.redo{redo}.build.log'
+    filename = f'{build}.redo{redo}.build.log' if is_redo(redo) else f'{build}.build.log'
     return directory, directory / filename
 
 
@@ -168,17 +175,6 @@ def resolve_muse_effort(builder_command: str, settings_path: Path | None = None)
     return model, 'unknown'
 
 
-def _archive_directory() -> Path:
-    home = Path.home()
-    if sys.platform == 'darwin':
-        base = home / 'Library' / 'Logs'
-    elif sys.platform == 'win32':
-        base = Path(os.environ.get('LOCALAPPDATA', str(home / 'AppData' / 'Local')))
-    else:
-        base = Path(os.environ.get('XDG_STATE_HOME', str(home / '.local' / 'state')))
-    return base / 'onespec'
-
-
 def _is_muse_builder(selected: str, builder_command: str) -> bool:
     if selected == 'muse':
         return True
@@ -237,17 +233,18 @@ def launch(spec: Path, *, skill: Path, builder: str | None = None, executor: str
         raise ValueError(f'settings must be a table in {location}')
     configured = builder_settings(configured, location)
     settings.update({key: configured[key] for key in _KEYS if key in configured})
-    settings.update(_project_settings(cwd))
+    project_settings = _project_settings(cwd)
+    settings.update(project_settings)
     override = {}
     if builder is not None:
         override['builder'] = builder
     settings.update(builder_settings(override, Path('invocation')))
     validate_settings(settings, location)
     selected = settings['builder']
-    build_logs = build_logs_setting(settings, location)
+    build_logs = project_settings.get('build_logs') or build_logs_setting(configured, location)
     log_directory, log_path = _build_log(cwd, build_logs, build, redo)
     table = builder_commands(data, location)
-    allowances = _Allowances(()) if redo else _allowances(spec, build)
+    allowances = _Allowances(()) if is_redo(redo) else _allowances(spec, build)
     if selected == 'self':
         return {'build': build, 'builder': 'self', 'build_log': str(log_path)}
     if selected not in table:
@@ -268,7 +265,7 @@ def launch(spec: Path, *, skill: Path, builder: str | None = None, executor: str
     program = resolve_builder_program(data, selected, builder_command)
     name = name or 'onebuild-' + uuid.uuid4().hex[:12]
     task = f'Execute build {build}: apply the onebuild skill at {json.dumps(str(skill.resolve()))} to the change spec {json.dumps(str(spec.resolve()))}.\nbuilder: self\nterminal: {name}'
-    if redo:
+    if is_redo(redo):
         task += (f'\nredo: {redo}\nPrint the start line exactly: OneSpec build: {build} redo={redo}'
                  '\nSkip every live step in the original plan. A redo repeats code work only; '
                  'write nothing outside its worktree and temporary directories. '
@@ -282,7 +279,7 @@ def launch(spec: Path, *, skill: Path, builder: str | None = None, executor: str
     if result.returncode:
         raise RuntimeError(f'Builder launcher exited with status {result.returncode} for {name}. Inspect its output and any remaining terminal before retrying.')
     if muse_identity is not None:
-        _record_muse_launch(_archive_directory() if archive is None else archive, name, muse_identity[0], muse_identity[1])
+        _record_muse_launch(archive_directory() if archive is None else archive, name, muse_identity[0], muse_identity[1])
     return {'build': build, 'builder': selected, 'terminal': name,
             'program': program.executable, 'environment': program.environment,
             'build_log': str(log_path),
