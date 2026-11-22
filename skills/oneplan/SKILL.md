@@ -275,10 +275,10 @@ is not a field in the report lines.
 Run the checklist only when the resolved review setting requires it or `/oneplan review`
 was requested. When it runs and system config sets `[review] model`, run
 `python3 <absolute-skill-directory>/dispatch.py --review <spec> <ID>`. The helper finds the
-build's commit range and names [the maintainability checklist](maintainability.md)
+build's commit range and includes [the maintainability checklist](maintainability.md)
 in its prompt. It prints the reviewer's findings and a final `core=h/m/l project=h/m/l` line.
 Copy those counts into the `onespec-score` line; the reviewer's session retains the findings
-under its host model. A nonzero exit, timeout or missing counts line stops the review with a
+under its host model. A nonzero exit, timeout, or missing or mismatched counts line stops the review with a
 visible error. Without `[review] model`, say that the planning model is reviewing, load
 onereview through the host's normal skill mechanism when available, and assess the entire
 build diff, including code the review subsequently fixed. Report core and project severities
