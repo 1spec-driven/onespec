@@ -208,9 +208,10 @@ Plan a clause that observes the reviewing OnePlan's own report lines as the next
 evidence, outside this build's acceptance. Observe it after the checkpoint that emits those
 lines.
 
-Acceptance evidence remains valid when later commits change only the build record or a release's
-version. Pin the original evidence head and tree, and inspect every later diff before reusing
-that evidence; record which commits qualify. Any other change requires re-verification.
+Acceptance evidence remains valid when every later commit changes only files the acceptance command does not read:
+the build record, other change specs and docs, or a release's version. Pin the original evidence head and tree,
+and inspect every later diff before reusing that evidence; record which commits qualify and the files they change.
+Any other change requires re-verification.
 
 A live check records the output line of the command its acceptance clause names, not a count made beside it.
 Quote the checked output in the evidence so the result can be compared to the clause.
@@ -246,7 +247,8 @@ Skip if this is the first build of the change spec. The previous build may have 
 - Check that the previous build record has a valid `Status:` line and set it from what the record shows. Any of the four statuses the record layout lists is valid, including `planned, approved`. Flag a fully specified build record without a valid `Status:` line as a defect.
 - Check the previous build's "Author actions at completion" items. List an outstanding item as open, never passed, and present it with the new plan's grants at the checkpoint.
 - Inspect every later diff against the original evidence head and tree; reuse the recorded acceptance
-  when every later commit changes only the build record or a release's version, and record those commits;
+  when every later commit changes only files the acceptance command does not read (the build record, other
+  change specs and docs, or a release's version), and record those commits and the files they change;
   re-run only otherwise. Use the build's accept command when the project declares checkpoint commands. It asks nothing; the review questions wait for Step 4. The author has merged and released before the turn starts. Acceptance inherits the live/external rule: green suite alone does not pass a live claim — observe the real effect; missing or denied proof is a block, not a pass. Fix issues and re-verify until it passes, keeping all fixes **uncommitted**.
 - For patches that claimed a live/external effect, confirm the record shows that effect was observed (not only a green suite or synthetic stand-in). A blocked live step that was marked done or skipped is drift.
 - For a live step added during review, apply Step 2's outside-repository assumption check
@@ -379,6 +381,9 @@ them when the selected Builder declares `permissions = "codex"`; omit unneeded p
 For approved network access, add `ALLOW: network` in the same build record. It permits all
 hosts; Codex 0.169 does not enforce per-domain rules under `codex sandbox`. Without the line,
 the dispatched Codex profile denies network. Other `ALLOW:` verbs are configuration errors.
+Plan a live step that creates a git worktree, such as `onespec redo`, for the Planner before or after
+dispatch, never for a Builder with `permissions = "codex"`: Codex keeps `.git` read-only inside writable
+paths, so that Builder cannot write the new worktree's `.git`.
 
 Write each author action and its `AUTHOR:` answer marker in the build record. Batch them at the
 checkpoint; the plan contains no mid-build author actions. Preserve existing grants and answer conditions.

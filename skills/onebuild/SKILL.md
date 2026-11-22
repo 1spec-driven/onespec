@@ -164,9 +164,10 @@ Plan a clause that observes the reviewing OnePlan's own report lines as the next
 evidence, outside this build's acceptance. Observe it after the checkpoint that emits those
 lines.
 
-Acceptance evidence remains valid when later commits change only the build record or a release's
-version. Pin the original evidence head and tree, and inspect every later diff before reusing
-that evidence; record which commits qualify. Any other change requires re-verification.
+Acceptance evidence remains valid when every later commit changes only files the acceptance command does not read:
+the build record, other change specs and docs, or a release's version. Pin the original evidence head and tree,
+and inspect every later diff before reusing that evidence; record which commits qualify and the files they change.
+Any other change requires re-verification.
 
 A live check records the output line of the command its acceptance clause names, not a count made beside it.
 Quote the checked output in the evidence so the result can be compared to the clause.
