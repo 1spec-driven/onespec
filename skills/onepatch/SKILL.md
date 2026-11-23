@@ -60,6 +60,7 @@ A quick fix implements directly, runs the directly related existing tests, and w
 When the fix repairs a defect a build introduced, print one `onespec-fix` line for it in the
 delivery report, charged to that build with the fixer's point estimate and `patch=` when the
 defect came from one patch: `onespec-fix build=<ID> patch=<ID>.<k> points=<n> note="<what was fixed>"`.
+Add `cause=planning` when the build's plan caused the defect; that fix is charged to planning.
 Charge at least the points of that patch, or the build's points per patch when the defect
 traces to no single patch.
 
