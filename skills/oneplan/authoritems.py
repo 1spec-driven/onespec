@@ -6,10 +6,17 @@ import sys
 from collections.abc import Iterable, Iterator
 from pathlib import Path
 
+if __package__:
+    from .build_sections import BUILD_ID
+else:
+    sys.dont_write_bytecode = True
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from build_sections import BUILD_ID
+
 _MARKER = re.compile(r'^\s*(?:(?:[-+*]|\d+[.)])\s+)?AUTHOR:(.*)$')
 _FENCE = re.compile(r'^\s*(`{3,}|~{3,})(.*)$')
 _HEADING = re.compile(r'^(#{1,6})\s+(.+?)\s*#*\s*$')
-_BUILD = re.compile(r'([A-Z]+\d+)\b')
+_BUILD = re.compile(rf'({BUILD_ID})\b')
 _SECTION = re.compile(r'^\s*\*\*(.+?)\*\*\s*$')
 
 
