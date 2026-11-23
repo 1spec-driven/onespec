@@ -44,7 +44,7 @@ Ask the author before implementing, unless the remedy is simple and obvious. Sma
 - **Quick fix** — implement directly: no new test, no reflect;
 - **Another direction** — the author's text becomes the new framing; go back to Diagnose with it and do not reuse the previous diagnosis unless it still applies.
 
-Ask with the host's question tool where it has one; otherwise ask in prose.
+Ask with the agent's question tool where it has one; otherwise ask in prose.
 
 ## Fix
 
@@ -56,6 +56,12 @@ Run test-fail-fix-reflect strictly:
 4. Reflect: why wasn't this caught earlier? Name the spec or process change that would have caught this kind of problem.
 
 A quick fix implements directly, runs the directly related existing tests, and writes no new test and no reflect.
+
+When the fix repairs a defect a build introduced, print one `onespec-fix` line for it in the
+delivery report, charged to that build with the fixer's point estimate and `patch=` when the
+defect came from one patch: `onespec-fix build=<ID> patch=<ID>.<k> points=<n> note="<what was fixed>"`.
+Charge at least the points of that patch, or the build's points per patch when the defect
+traces to no single patch.
 
 ## Patch checks
 

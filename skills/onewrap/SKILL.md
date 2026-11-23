@@ -52,7 +52,17 @@ Each build record contains these parts in order:
    (`<build_logs>/<ID>.build.log`); the file itself holds the logfmt lines
 7. Review
 
-A patch is one coherent, verified change; inside a build it lands as exactly one commit named `<TAG><n>.<k>`, the same string as its commit subject. Patch numbers restart at 1 for each build.
+At the start of a spec the author gives each goal points for its importance relative to the other
+goals, generously, around 100 each, written `(G<n>=<points>)` after the goal ID. Each backlog item
+adds points to the goal it serves, written `(G<n>+<points>)`; an item serving two goals carries
+both in one tag, `(G1+3,G2+2)`. The author assigns item points; the Planner may propose them,
+flagged as proposed. When a goal falls behind its intended balance, the author gives it dated
+adjustment points with a reason; a goal's progress is its delivered item points over its item
+points, and overall progress weights each goal's progress by its item points plus its adjustment
+points, so adjustment points need no delivery of their own. An item or patch without a tag is
+work tied to no goal.
+
+A patch is one coherent, verified change; inside a build it lands as exactly one commit named `<TAG><n>.<k>`, the same string as its commit subject. A plan breaks an item's points onto the patches that deliver them: each patch line carries its tag after its ID, `GT1.3 (G1+20,G2+30): <title>`, the tag stays in its commit subject, and the build's promise is the sum of its patch tags. Patch numbers restart at 1 for each build.
 
 A finished change spec is a record of what was built, not a plan: plan from this layout, never from a finished spec. Retiring a change spec keeps its `Status:` lines.
 

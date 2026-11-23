@@ -166,13 +166,23 @@ pairs. Quote a value containing a space, `=` or `"` with double quotes. Inside q
 | `onespec-score` | `build`, `skill`, `skill_version`, `model`, `acceptance`, `blocked_live_steps`, `planned_patches`, `checklist` | `failed_clause` only with acceptance fail; `core_high`, `core_medium`, `core_low`, `project_high`, `project_medium`, `project_low` only when the checklist ran |
 | `onespec-finding` | `build`, `check`, `severity`, `location`, `note` | `rule` only for a project check |
 | `onespec-checkpoint` | `build`, `failed_review_answers` | None |
+| `onespec-goal` | `build`, `goal`, `points` | None |
+| `onespec-delivery` | `build`, `goal`, `earned`, `result`, `note` | None |
+| `onespec-fix` | `build`, `points`, `note` | `patch` only when the defect came from one patch |
 
 Use a build ID matching `[A-Z]{2,}[0-9]+`, a `skill_version` matching `x.y.z`, non-negative
 integer counts, complexity scores from 1 to 10, and an external-systems count. `planned_patches`
 may instead be `unknown`. Acceptance is exactly `pass` or `fail`; checklist is `ran` or `skipped`.
-Findings use a core check ID or `project`, severity `high`, `medium` or `low`, and a `file:line`
-location; a project finding includes the rule's text. Omit conditional keys when inapplicable.
+Findings use a core check ID, `project` or `planning`, severity `high`, `medium` or `low`, and a `file:line`
+location; a project finding includes the rule's text, and a planning finding counts toward planning
+impact, never the Builder's. Omit conditional keys when inapplicable.
 Telemetry derives the blocked-step percentage; do not print it as a report key.
+
+A goal ID matches `G[0-9]+`. Goal and fix `points` are positive integers; delivery `earned` is a
+non-negative integer no greater than the goal's promised points once joined. A delivery `result`
+is exactly `verified`, `partial`, `failed` or `unverified`; `verified` earns all the promised
+points, `partial` fewer, and `failed` and `unverified` earn none. A check that could not run or
+printed `unknown` earns nothing. A fix `patch` names the patch the defect came from, `<ID>.<k>`.
 
 Prepare the score and one line per finding at review time, the plan before execution, and the
 checkpoint count only after observing the author's review answers. A revised plan before
@@ -191,6 +201,9 @@ onespec-score build=<ID> skill=oneplan skill_version=<x.y.z> model=<model> accep
 onespec-finding build=<ID> check=<check> severity=<severity> location=<file:line> note="<one-line finding>"
 onespec-plan build=<ID> volume=<n> algorithmic=<n> architectural=<n> external_systems=<n>
 onespec-checkpoint build=<ID> failed_review_answers=<n>
+onespec-goal build=<ID> goal=<G1> points=<n>
+onespec-delivery build=<ID> goal=<G1> earned=<n> result=<verified|partial|failed|unverified> note="<evidence>"
+onespec-fix build=<ID> patch=<ID>.<k> points=<n> note="<what was fixed>"
 ```
 
 
