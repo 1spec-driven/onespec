@@ -268,6 +268,10 @@ Each build record contains these parts in order:
    (`<build_logs>/<ID>.build.log`); the file itself holds the logfmt lines
 7. Review
 
+Goal tracking applies only to a change spec whose goals carry points. A spec without goals, or
+whose goals have no points, is planned and reviewed as before: no goal tags, no goal, delivery or
+fix lines, and no report of work tied to no goal. A goal without points is not tracked.
+
 At the start of a spec the author gives each goal points for its importance relative to the other
 goals, generously, around 100 each, written `(G<n>=<points>)` after the goal ID. Each backlog item
 adds points to the goal it serves, written `(G<n>+<points>)`; an item serving two goals carries

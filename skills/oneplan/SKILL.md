@@ -52,6 +52,10 @@ Each build record contains these parts in order:
    (`<build_logs>/<ID>.build.log`); the file itself holds the logfmt lines
 7. Review
 
+Goal tracking applies only to a change spec whose goals carry points. A spec without goals, or
+whose goals have no points, is planned and reviewed as before: no goal tags, no goal, delivery or
+fix lines, and no report of work tied to no goal. A goal without points is not tracked.
+
 At the start of a spec the author gives each goal points for its importance relative to the other
 goals, generously, around 100 each, written `(G<n>=<points>)` after the goal ID. Each backlog item
 adds points to the goal it serves, written `(G<n>+<points>)`; an item serving two goals carries
@@ -360,8 +364,8 @@ Use actual acceptance evidence: an unobserved live clause cannot become `pass`. 
 by live steps; preserve an unavailable planned-patch denominator as `unknown`. Prepare the
 assessment now and print it with the plan and observed answer count at the checkpoint.
 
-Prepare one `onespec-delivery` line per goal the build promised, judged patch by patch on the
-real product: sum the points of its patches whose promised outcome works. Award nothing for a
+When the change spec tracks goals, prepare one `onespec-delivery` line per goal the build promised,
+judged patch by patch on the real product: sum the points of its patches whose promised outcome works. Award nothing for a
 missing, placeholder or `unknown` result, or for a check that could not run, and name the reason
 in the line's note. Report every untagged backlog item and patch as work tied to no goal. File a
 defect the plan caused as a finding with `check=planning`, so it counts toward planning impact,
@@ -371,7 +375,7 @@ charged to the build that introduced it, with `patch=` when the defect came from
 A planning fix is charged to planning, never to the Builder's net delivery. Fix lines add up; to
 correct one, print it again with the same patch and note, and the later line replaces it.
 
-Report each goal's progress across the spec beside the delivery lines: delivered item points
+When it tracks goals, report each goal's progress across the spec beside the delivery lines: delivered item points
 over item points for each goal, with adjustment points in the overall weighting. The review
 carries each unmet patch into the backlog as an item with its tags, so undelivered work stays
 visible until a later build delivers it. Mark a backlog item an agent proposed
@@ -451,8 +455,8 @@ Break the build into ordered atomic patches named `<TAG><n>.1…`, the same stri
 - Patch numbers restart at 1 for each build. Within a build, an executed patch
   freezes its number; unexecuted patches may be renumbered until the checkpoint
   approves the plan.
-- Break each taken-up backlog item's `(G<n>+<points>)` tags down onto the patches that deliver
-  them, writing each patch's tag after its patch ID (`<TAG><n>.<k> (G1+20,G2+30): <title>`); the
+- When the change spec tracks goals, break each taken-up backlog item's `(G<n>+<points>)` tags down
+  onto the patches that deliver them, writing each patch's tag after its patch ID (`<TAG><n>.<k> (G1+20,G2+30): <title>`); the
   tag stays in the patch's commit subject. A patch with no tag is overhead tied to no goal.
   Prepare one `onespec-goal` line per goal the plan takes up, with the summed points of its
   patches, and print the lines with the plan at the checkpoint; the latest set before the
