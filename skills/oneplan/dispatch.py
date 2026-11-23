@@ -35,8 +35,6 @@ _MAX_INPUT_BYTES = 1024 * 1024
 _KEYS = ('review', 'builder', 'build_logs')
 _REVIEW_TIMEOUT = 30 * 60
 _MAX_REVIEW_BYTES = 1024 * 1024
-_COUNTS = re.compile(r'(?:[A-Za-z]+ )?core=(?P<core>[0-9]+/[0-9]+/[0-9]+) '
-                     r'project=(?P<project>[0-9]+/[0-9]+/[0-9]+)')
 _FINDING = re.compile(r'^onespec-finding build=\S+ check=(\S+) severity=(high|medium|low)(?=\s|$)')
 _LOCATION = re.compile(r'location=(?:"((?:[^"\\]|\\.)*)"|([^\s]+))')
 _SEVERITIES = ('high', 'medium', 'low')
@@ -394,30 +392,19 @@ def _review_output(command: list[str], cwd: Path) -> str:
             process.wait()
 
 
-def _validate_review_counts(output: str) -> None:
-    lines = output.rstrip().splitlines()
-    reported = _COUNTS.fullmatch(lines[-1]) if lines else None
-    if reported is None:
-        tail = '\n'.join(lines[-20:])
-        raise ValueError(f'missing final counts line. Expected core=h/m/l project=h/m/l. '
-                         f'Last {min(20, len(lines))} lines of reviewer output:\n{tail}')
-
+def _review_counts(output: str) -> tuple[str, list[str]]:
     counts = {kind: dict.fromkeys(_SEVERITIES, 0) for kind in ('core', 'project')}
-    for line in lines[:-1]:
+    warnings = []
+    for line in output.splitlines():
         if not line.startswith('onespec-finding '):
             continue
         finding = _FINDING.match(line)
         if finding is None:
-            raise ValueError(f'invalid onespec-finding line. Expected a check and severity in {line!r}')
+            warnings.append(f'warning: uncounted finding without a check and severity: {line}')
+            continue
         check, severity = finding.groups()
         counts['project' if check == 'project' else 'core'][severity] += 1
-
-    observed = {kind: tuple(by_severity.values()) for kind, by_severity in counts.items()}
-    declared = {kind: tuple(map(int, reported[kind].split('/'))) for kind in counts}
-    if declared != observed:
-        actual = ' '.join(f'{kind}=' + '/'.join(map(str, values)) for kind, values in observed.items())
-        raise ValueError(f'reviewer reported core={reported["core"]} project={reported["project"]}, '
-                         f'but findings count to {actual}')
+    return ' '.join(f'{kind}=' + '/'.join(map(str, by_severity.values())) for kind, by_severity in counts.items()), warnings
 
 
 def _finding_location(line: str) -> tuple[str, str, int]:
@@ -433,74 +420,71 @@ def _finding_location(line: str) -> tuple[str, str, int]:
     return raw, path, int(number)
 
 
-def _validate_review_locations(output: str, cwd: Path, head: str) -> None:
-    for line in output.rstrip().splitlines():
-        if not line.startswith('onespec-finding '):
-            continue
-        raw, path, number = _finding_location(line)
-        if Path(path).is_absolute() or '..' in Path(path).parts:
-            raise ValueError(f'reviewer finding location {raw} is outside the repository: {line}')
-        # A project inside a larger repository may cite paths relative to its directory or to the root.
-        for spelling in (f'{head}:./{path}', f'{head}:{path}'):
+def _location_warnings(output: str, cwd: Path, head: str) -> list[str]:
+    warnings = []
+    for line in output.splitlines():
+        if line.startswith('onespec-finding '):
             try:
-                result = subprocess.run(['git', '-C', str(cwd), 'show', spelling], capture_output=True, timeout=30)
-            except (OSError, subprocess.TimeoutExpired) as error:
-                raise ValueError(f'Cannot check reviewer finding location {raw} at {head}: {error}: {line}') from error
-            if not result.returncode:
-                break
-        else:
-            detail = result.stderr.decode('utf-8', errors='replace').strip()
-            raise ValueError(f'reviewer finding location {raw} does not exist at {head}: {line}: {detail}')
-        lines = result.stdout.decode('utf-8', errors='replace').splitlines()
-        if number > len(lines):
-            raise ValueError(f'reviewer finding location {raw} is past the end of {path} at {head} '
-                             f'({len(lines)} lines): {line}')
+                _check_location(line, cwd, head)
+            except ValueError as error:
+                warnings.append(f'warning: {error}')
+    return warnings
+
+
+def _check_location(line: str, cwd: Path, head: str) -> None:
+    raw, path, number = _finding_location(line)
+    if Path(path).is_absolute() or '..' in Path(path).parts:
+        raise ValueError(f'reviewer finding location {raw} is outside the repository: {line}')
+    # A project inside a larger repository may cite paths relative to its directory or to the root.
+    for spelling in (f'{head}:./{path}', f'{head}:{path}'):
+        try:
+            result = subprocess.run(['git', '-C', str(cwd), 'show', spelling], capture_output=True, timeout=30)
+        except (OSError, subprocess.TimeoutExpired) as error:
+            raise ValueError(f'Cannot check reviewer finding location {raw} at {head}: {error}: {line}') from error
+        if not result.returncode:
+            break
+    else:
+        detail = result.stderr.decode('utf-8', errors='replace').strip()
+        raise ValueError(f'reviewer finding location {raw} does not exist at {head}: {line}: {detail}')
+    lines = result.stdout.decode('utf-8', errors='replace').splitlines()
+    if number > len(lines):
+        raise ValueError(f'reviewer finding location {raw} is past the end of {path} at {head} '
+                         f'({len(lines)} lines): {line}')
 
 
 def review(spec: Path, build: str, *, config: Path | None = None, cwd: Path | None = None,
            checklist: Path | None = None) -> str:
     cwd = Path.cwd() if cwd is None else cwd
     location, data = read_config(config)
-    model = data.get('review', {}).get('model')
-    if model is None:
-        raise ValueError(f'No review.model in {location}; the planning model reviews the checklist.')
-    words = review_words(model)
+    template = data.get('review', {}).get('command')
+    if template is None:
+        raise ValueError(f'No review.command in {location}; the planning model reviews the checklist.')
+    words = review_words(template)
     _text(spec)
     checklist = Path(__file__).with_name('maintainability.md') if checklist is None else checklist
     if not checklist.is_file():
         raise ValueError(f'Cannot find the maintainability checklist {checklist}; use oneplan\'s bundled dispatch.py.')
     commit_range = _review_range(cwd, build)
     prompt = (f'Review build {build} in change spec {spec.resolve()}. Inspect the entire git diff {commit_range}. '
-              'Apply the maintainability checklist and the project agent instructions. '
-              'Change no files. Inspect code using read-only git commands. Do not run tests. '
-              'Run one git command per call from the current directory, without git -C, pipes or semicolons. '
+              'Apply the maintainability checklist below and the rules in your instructions. '
+              'Change no files and do not run tests. Inspect code with read-only git commands. '
               'Exclude generated, vendored and lock files.\n\n'
               f'{_text(checklist)}\n\n'
               f'Print one canonical logfmt line per finding, starting exactly with: onespec-finding build={build} check=<core ID or project> '
               'severity=<high, medium or low> location=<file:line> note=<explanation>. '
               "Give each location as a repository-relative path:line in the file at the build's last commit, never a diff line number. "
-              'Append rule=<exact project rule> for project findings. Quote values containing spaces with double quotes. '
-              'Use actual values, never placeholders. After drafting the final answer, tally the findings you print. '
-              'For each line with check=project, add one to the matching project severity. '
-              'For each other finding line, add one to the matching core severity. '
-              'Verify all six totals against the lines in your final answer, then print exactly one counts line: '
-              'core=<high>/<medium>/<low> project=<high>/<medium>/<low>, using non-negative integers. '
-              'Print findings and counts as plain text with no Markdown fences, headings or prose. '
-              'The very last output line must be the counts line, with nothing after it. '
-              'Print these lines in your final answer so they are retained in the host log.')
+              'Report a broken rule from your instructions as check=project and append rule=<exact rule>. '
+              'Quote values containing spaces with double quotes. Use actual values, never placeholders. '
+              'Print the finding lines as plain text with no Markdown fences, headings or prose.')
     command = [prompt if word == '{prompt}' else word for word in words]
     try:
-        response = json.loads(_review_output(command, cwd))
-        if isinstance(response, dict) and response.get('is_error'):
-            raise ValueError(f'reviewer failed: {response.get("result", "no error details")}')
-        if not isinstance(response, dict) or not isinstance(response.get('result'), str):
-            raise ValueError('reviewer returned no successful text result')
-        output = response['result']
-        _validate_review_counts(output)
-        _validate_review_locations(output, cwd, commit_range.rsplit('..', 1)[-1])
+        output = _review_output(command, cwd)
     except (OSError, ValueError) as error:
-        raise RuntimeError(f'Claude reviewer model {model!r} failed: {error}') from error
-    return output
+        raise RuntimeError(f'Reviewer command {words[0]!r} failed: {error}') from error
+    # The review is always returned; problems the helper finds are printed beside the findings.
+    counts, warnings = _review_counts(output)
+    warnings += _location_warnings(output, cwd, commit_range.rsplit('..', 1)[-1])
+    return '\n'.join([output.rstrip('\n'), *warnings, counts]).lstrip('\n') + '\n'
 
 
 def main() -> None:
