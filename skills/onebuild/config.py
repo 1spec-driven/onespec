@@ -172,7 +172,7 @@ def resolve_builder_program(data: dict, name: str, command: str) -> BuilderProgr
         return BuilderProgram(executable, 'current PATH')
     argv = [program if word == '{program}' else word for word in which_words(template)]
     try:
-        result = subprocess.run(argv, capture_output=True, text=True, timeout=30)
+        result = subprocess.run(argv, capture_output=True, text=True, timeout=30, check=False)
     except (OSError, subprocess.TimeoutExpired) as error:
         raise ValueError(f'Builder {name}: cannot check program {program!r} through launcher.which: {error}') from error
     if result.returncode:
