@@ -9,16 +9,28 @@ import sys
 import threading
 import uuid
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 if __package__:
     from .authoritems import open_items
     from .build_sections import build_sections, find_build_section, is_redo
     from .config import (
-        archive_directory, builder_commands, builder_settings, build_logs_setting, close_words,
-        command_for_builder, command_words as _words, launcher_words, read_config,
-        resolve_builder_program, review_words, validate_settings, wait_words,
+        archive_directory,
+        build_logs_setting,
+        builder_commands,
+        builder_settings,
+        close_words,
+        command_for_builder,
+        launcher_words,
+        read_config,
+        resolve_builder_program,
+        review_words,
+        validate_settings,
+        wait_words,
+    )
+    from .config import (
+        command_words as _words,
     )
 else:
     sys.dont_write_bytecode = True
@@ -26,9 +38,21 @@ else:
     from authoritems import open_items
     from build_sections import build_sections, find_build_section, is_redo
     from config import (
-        archive_directory, builder_commands, builder_settings, build_logs_setting, close_words,
-        command_for_builder, command_words as _words, launcher_words, read_config,
-        resolve_builder_program, review_words, validate_settings, wait_words,
+        archive_directory,
+        build_logs_setting,
+        builder_commands,
+        builder_settings,
+        close_words,
+        command_for_builder,
+        launcher_words,
+        read_config,
+        resolve_builder_program,
+        review_words,
+        validate_settings,
+        wait_words,
+    )
+    from config import (
+        command_words as _words,
     )
 
 _MAX_INPUT_BYTES = 1024 * 1024
@@ -179,7 +203,7 @@ def resolve_muse_effort(builder_command: str, settings_path: Path | None = None)
 
 def _record_muse_launch(archive: Path, terminal: str, model: str, effort: str) -> None:
     record = {'terminal': terminal, 'host': 'muse', 'model': model, 'effort': effort,
-              'started_at': datetime.now(timezone.utc).isoformat()}
+              'started_at': datetime.now(UTC).isoformat()}
     line = json.dumps(record)
     path = archive / 'launches.jsonl'
     try:
@@ -195,7 +219,7 @@ def _record_muse_launch(archive: Path, terminal: str, model: str, effort: str) -
 def _codex_permissions(cwd: Path, allowances: _Allowances, log_dir: Path | None = None) -> list[str]:
     try:
         result = subprocess.run(['git', '-C', str(cwd), 'rev-parse', '--path-format=absolute', '--git-common-dir'],
-                                capture_output=True, text=True, timeout=30)
+                                capture_output=True, text=True, timeout=30, check=False)
     except (OSError, subprocess.TimeoutExpired) as error:
         raise ValueError(f'Cannot read the repository git directory in {cwd}: {error}') from error
     if result.returncode:
@@ -275,7 +299,7 @@ def launch(spec: Path, *, skill: Path, builder: str | None = None, executor: str
     values = {'{name}': [name], '{cwd}': [str(cwd.resolve())], '{builder_command}': [*builder_words, *permission_args], '{task}': [task]}
     argv = [argument for word in words for argument in values.get(word, [word])]
     try:
-        result = subprocess.run(argv, cwd=cwd, timeout=30)
+        result = subprocess.run(argv, cwd=cwd, timeout=30, check=False)
     except (OSError, subprocess.TimeoutExpired) as error:
         raise RuntimeError(f'Builder launcher failed for {name}: {error}. A terminal may remain; inspect it before retrying.') from error
     if result.returncode:
@@ -334,7 +358,7 @@ def close_terminal(name: str, *, config: Path | None = None) -> dict[str, str | 
         return {'terminal': name, 'reason': 'Terminal stays open; configure launcher.close.'}
     command = [name if word == '{name}' else word for word in close_words(template)]
     try:
-        result = subprocess.run(command, timeout=30)
+        result = subprocess.run(command, timeout=30, check=False)
     except (OSError, subprocess.TimeoutExpired) as error:
         raise RuntimeError(f'Cannot close terminal {name}: {error}; inspect the terminal before retrying.') from error
     if result.returncode:
@@ -346,7 +370,7 @@ def _review_range(cwd: Path, build: str) -> str:
     if not re.fullmatch(r'[A-Z]{2,}[0-9]+', build):
         raise ValueError(f'Invalid build ID: {build}')
     result = subprocess.run(['git', '-C', str(cwd), 'log', '--reverse', '--topo-order', '--format=%H%x00%P%x00%s'],
-                            capture_output=True, text=True, timeout=30)
+                            capture_output=True, text=True, timeout=30, check=False)
     if result.returncode:
         raise ValueError(f'Cannot read build commits in {cwd}: {result.stderr.strip()}')
     first = last = None
@@ -438,7 +462,7 @@ def _check_location(line: str, cwd: Path, head: str) -> None:
     # A project inside a larger repository may cite paths relative to its directory or to the root.
     for spelling in (f'{head}:./{path}', f'{head}:{path}'):
         try:
-            result = subprocess.run(['git', '-C', str(cwd), 'show', spelling], capture_output=True, timeout=30)
+            result = subprocess.run(['git', '-C', str(cwd), 'show', spelling], capture_output=True, timeout=30, check=False)
         except (OSError, subprocess.TimeoutExpired) as error:
             raise ValueError(f'Cannot check reviewer finding location {raw} at {head}: {error}: {line}') from error
         if not result.returncode:

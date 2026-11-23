@@ -36,9 +36,9 @@ def _open_items(lines: Iterable[str], path: Path, *, dispatch: str | None = None
                     build, build_level, completion = '', 0, False
             elif section := _SECTION.match(line):
                 completion = section[1].rstrip('.') == 'Author actions at completion'
-            elif (marker := _MARKER.match(line)) and not marker[1].strip():
-                if not (dispatch is not None and build == dispatch and completion):
-                    yield number, previous
+            elif ((marker := _MARKER.match(line)) and not marker[1].strip()
+                  and not (dispatch is not None and build == dispatch and completion)):
+                yield number, previous
         if line.strip():
             previous = line.strip()
     if fence:
