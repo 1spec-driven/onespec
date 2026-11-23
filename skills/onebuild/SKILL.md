@@ -219,7 +219,8 @@ for it before a retry. Apply this rule with both author-item and checkpoint-comm
    - For user-facing work: check against mature desktop software quality, treat library defaults as implementation details, verify new limits at the limit, map tests across affected workflows and failure paths, and document non-default product choices in the change spec.
 4. **Update status**  mark the current patch checkbox `[x]` in the build plan. Leave it unchecked if blocked.
 5. **Commit** in one atomic step. Copy the current patch's `<TAG><n>.<k>: <title>`
-   verbatim from the change spec's build record as the commit subject; do not invent or
+   verbatim from the change spec's build record as the commit subject, including its goal
+   tag when the patch line carries one (`<TAG><n>.<k> (G1+10): <title>`); do not invent or
    paraphrase its title. Put any implementation details and the patch's verification in its commit body.
    Commit messages are the implementation record; do not duplicate them in the spec. The spec gets
    no per-patch verification paragraph.
