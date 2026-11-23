@@ -14,7 +14,13 @@ from pathlib import Path
 
 if __package__:
     from .authoritems import open_items
-    from .build_sections import build_sections, find_build_section, is_redo
+    from .build_sections import (
+        PATCH_TAG,
+        build_sections,
+        find_build_section,
+        is_redo,
+        patch_pattern,
+    )
     from .config import (
         archive_directory,
         build_logs_setting,
@@ -36,7 +42,13 @@ else:
     sys.dont_write_bytecode = True
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     from authoritems import open_items
-    from build_sections import build_sections, find_build_section, is_redo
+    from build_sections import (
+        PATCH_TAG,
+        build_sections,
+        find_build_section,
+        is_redo,
+        patch_pattern,
+    )
     from config import (
         archive_directory,
         build_logs_setting,
@@ -376,8 +388,8 @@ def _review_range(cwd: Path, build: str) -> str:
     first = last = None
     for line in result.stdout.splitlines():
         commit, parents, subject = line.split('\0', 2)
-        if re.match(re.escape(build) + r'\.[0-9]+:', subject):
-            if first is None and subject.startswith(build + '.1:'):
+        if re.match(patch_pattern(build) + ':', subject):
+            if first is None and re.match(re.escape(build) + r'\.1' + PATCH_TAG + ':', subject):
                 first = parents.split()[0] if parents else None
             last = commit
     if first is None or last is None:

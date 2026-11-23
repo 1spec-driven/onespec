@@ -8,6 +8,14 @@ _HEADING = re.compile(r'^(#{1,6})[ \t]+(.+?)[ \t]*#*[ \t]*$')
 _BUILD = re.compile(r'(?:Build[ \t]+)?([A-Z]{2,}[0-9]+)\b')
 _FENCE = re.compile(r'^\s*(`{3,}|~{3,})(.*)$')
 
+GOAL_TAG = r'\(G[0-9]+\+[0-9]+(?:,G[0-9]+\+[0-9]+)*\)'
+PATCH_TAG = rf'(?: {GOAL_TAG})?'
+
+
+def patch_pattern(build: str) -> str:
+    """Match a patch ID for `build`, with its goal tag when it carries one."""
+    return re.escape(build) + r'\.[0-9]+' + PATCH_TAG
+
 
 @dataclass(frozen=True)
 class BuildSection:
