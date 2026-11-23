@@ -15,6 +15,7 @@ from pathlib import Path
 if __package__:
     from .authoritems import open_items
     from .build_sections import (
+        BUILD_ID,
         PATCH_TAG,
         build_sections,
         find_build_section,
@@ -43,6 +44,7 @@ else:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     from authoritems import open_items
     from build_sections import (
+        BUILD_ID,
         PATCH_TAG,
         build_sections,
         find_build_section,
@@ -379,7 +381,7 @@ def close_terminal(name: str, *, config: Path | None = None) -> dict[str, str | 
 
 
 def _review_range(cwd: Path, build: str) -> str:
-    if not re.fullmatch(r'[A-Z]{2,}[0-9]+', build):
+    if not re.fullmatch(BUILD_ID, build):
         raise ValueError(f'Invalid build ID: {build}')
     result = subprocess.run(['git', '-C', str(cwd), 'log', '--reverse', '--topo-order', '--format=%H%x00%P%x00%s'],
                             capture_output=True, text=True, timeout=30, check=False)

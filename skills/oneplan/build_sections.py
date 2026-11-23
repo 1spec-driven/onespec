@@ -4,8 +4,10 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
+BUILD_ID = r'[A-Z]{1,4}[0-9]+'
+
 _HEADING = re.compile(r'^(#{1,6})[ \t]+(.+?)[ \t]*#*[ \t]*$')
-_BUILD = re.compile(r'(?:Build[ \t]+)?([A-Z]{2,}[0-9]+)\b')
+_BUILD = re.compile(rf'(?:Build[ \t]+)?({BUILD_ID})\b')
 _FENCE = re.compile(r'^\s*(`{3,}|~{3,})(.*)$')
 
 GOAL_TAG = r'\(G[0-9]+\+[0-9]+(?:,G[0-9]+\+[0-9]+)*\)'

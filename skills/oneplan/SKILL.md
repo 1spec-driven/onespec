@@ -9,7 +9,7 @@ Builds are steps in the implementation of a change spec. Builds work well togeth
 
 A **build** is a unit of work from the change spec's backlog. Its core is a statement of **what materially improved over the current state** — user-inspectable change in product, or (rarely) an internal outcome expressed as a significant change in codebase metrics (all warnings eliminated, a module removed, …). Build should include a one-sentence title that summarizes the build statement.
 
-Builds have names: <TAG><Build-number> where TAG is 2 (or more if necessary) letters matching the name of the change spec.
+Builds have names: <TAG><Build-number> where TAG is one to four capital letters matching the name of the change spec.
 
 ## Change spec record
 
@@ -322,7 +322,7 @@ pairs. Quote a value containing a space, `=` or `"` with double quotes. Inside q
 | `onespec-delivery` | `build`, `goal`, `earned`, `result`, `note` | None |
 | `onespec-fix` | `build`, `points`, `note` | `patch` only when the defect came from one patch; `cause=planning` only when the plan caused it |
 
-Use a build ID matching `[A-Z]{2,}[0-9]+`, a `skill_version` matching `x.y.z`, non-negative
+Use a build ID matching `[A-Z]{1,4}[0-9]+`, a `skill_version` matching `x.y.z`, non-negative
 integer counts, complexity scores from 1 to 10, and an external-systems count. `planned_patches`
 may instead be `unknown`. Acceptance is exactly `pass` or `fail`; checklist is `ran` or `skipped`.
 Findings use a core check ID, `project` or `planning`, severity `high`, `medium` or `low`, and a `file:line`

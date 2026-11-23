@@ -170,7 +170,7 @@ pairs. Quote a value containing a space, `=` or `"` with double quotes. Inside q
 | `onespec-delivery` | `build`, `goal`, `earned`, `result`, `note` | None |
 | `onespec-fix` | `build`, `points`, `note` | `patch` only when the defect came from one patch; `cause=planning` only when the plan caused it |
 
-Use a build ID matching `[A-Z]{2,}[0-9]+`, a `skill_version` matching `x.y.z`, non-negative
+Use a build ID matching `[A-Z]{1,4}[0-9]+`, a `skill_version` matching `x.y.z`, non-negative
 integer counts, complexity scores from 1 to 10, and an external-systems count. `planned_patches`
 may instead be `unknown`. Acceptance is exactly `pass` or `fail`; checklist is `ran` or `skipped`.
 Findings use a core check ID, `project` or `planning`, severity `high`, `medium` or `low`, and a `file:line`
