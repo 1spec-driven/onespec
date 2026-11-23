@@ -60,7 +60,7 @@ flagged as proposed. When a goal falls behind its intended balance, the author g
 adjustment points with a reason; a goal's progress is its delivered item points over its item
 points, and overall progress weights each goal's progress by its item points plus its adjustment
 points, so adjustment points need no delivery of their own. An item or patch without a tag is
-work tied to no goal.
+work tied to no goal. A backlog item an agent proposed is marked `(agent-proposed)`.
 
 A patch is one coherent, verified change; inside a build it lands as exactly one commit named `<TAG><n>.<k>`, the same string as its commit subject. A plan breaks an item's points onto the patches that deliver them: each patch line carries its tag after its ID, `GT1.3 (G1+20,G2+30): <title>`, the tag stays in its commit subject, and the build's promise is the sum of its patch tags. Patch numbers restart at 1 for each build.
 
@@ -104,6 +104,10 @@ Read each identified spec file fully, then split it into chunks by heading. Each
 
 Classify headings that are purely structural — umbrella sections whose normative content lives entirely in their sub-headings, with no prose of their own — as "not applicable" rather than extracting them as independent chunks.
 
+
+Close the spec only when every goal is delivered or the author dropped it by name. The wrap
+report lists the delivered and the dropped goals; an undelivered goal the author has not
+dropped by name stops the wrap.
 
 ### 1. Review the whole change
 

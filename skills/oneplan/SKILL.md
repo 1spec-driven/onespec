@@ -60,7 +60,7 @@ flagged as proposed. When a goal falls behind its intended balance, the author g
 adjustment points with a reason; a goal's progress is its delivered item points over its item
 points, and overall progress weights each goal's progress by its item points plus its adjustment
 points, so adjustment points need no delivery of their own. An item or patch without a tag is
-work tied to no goal.
+work tied to no goal. A backlog item an agent proposed is marked `(agent-proposed)`.
 
 A patch is one coherent, verified change; inside a build it lands as exactly one commit named `<TAG><n>.<k>`, the same string as its commit subject. A plan breaks an item's points onto the patches that deliver them: each patch line carries its tag after its ID, `GT1.3 (G1+20,G2+30): <title>`, the tag stays in its commit subject, and the build's promise is the sum of its patch tags. Patch numbers restart at 1 for each build.
 
@@ -368,6 +368,13 @@ defect the plan caused as a finding with `check=planning`, so it counts toward p
 never the Builder's. For each defect the review itself fixes, prepare one `onespec-fix` line
 charged to the build that introduced it, with `patch=` when the defect came from one patch, and
 print it in the checkpoint's report block.
+
+Report each goal's progress across the spec beside the delivery lines: delivered item points
+over item points for each goal, with adjustment points in the overall weighting. The review
+carries each unmet patch into the backlog as an item with its tags, so undelivered work stays
+visible until a later build delivers it. Mark a backlog item an agent proposed
+`(agent-proposed)`; when a plan takes up such an item, the checkpoint asks about each such item
+by name before approval.
 
 ## Step 2: Plan the next build
 
