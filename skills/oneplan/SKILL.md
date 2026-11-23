@@ -316,7 +316,7 @@ pairs. Quote a value containing a space, `=` or `"` with double quotes. Inside q
 | `onespec-checkpoint` | `build`, `failed_review_answers` | None |
 | `onespec-goal` | `build`, `goal`, `points` | None |
 | `onespec-delivery` | `build`, `goal`, `earned`, `result`, `note` | None |
-| `onespec-fix` | `build`, `points`, `note` | `patch` only when the defect came from one patch |
+| `onespec-fix` | `build`, `points`, `note` | `patch` only when the defect came from one patch; `cause=planning` only when the plan caused it |
 
 Use a build ID matching `[A-Z]{2,}[0-9]+`, a `skill_version` matching `x.y.z`, non-negative
 integer counts, complexity scores from 1 to 10, and an external-systems count. `planned_patches`
@@ -351,7 +351,7 @@ onespec-plan build=<ID> volume=<n> algorithmic=<n> architectural=<n> external_sy
 onespec-checkpoint build=<ID> failed_review_answers=<n>
 onespec-goal build=<ID> goal=<G1> points=<n>
 onespec-delivery build=<ID> goal=<G1> earned=<n> result=<verified|partial|failed|unverified> note="<evidence>"
-onespec-fix build=<ID> patch=<ID>.<k> points=<n> note="<what was fixed>"
+onespec-fix build=<ID> patch=<ID>.<k> cause=planning points=<n> note="<what was fixed>"
 ```
 
 
@@ -366,8 +366,10 @@ missing, placeholder or `unknown` result, or for a check that could not run, and
 in the line's note. Report every untagged backlog item and patch as work tied to no goal. File a
 defect the plan caused as a finding with `check=planning`, so it counts toward planning impact,
 never the Builder's. For each defect the review itself fixes, prepare one `onespec-fix` line
-charged to the build that introduced it, with `patch=` when the defect came from one patch, and
-print it in the checkpoint's report block.
+charged to the build that introduced it, with `patch=` when the defect came from one patch and
+`cause=planning` when a planning finding caused it, and print it in the checkpoint's report block.
+A planning fix is charged to planning, never to the Builder's net delivery. Fix lines add up; to
+correct one, print it again with the same patch and note, and the later line replaces it.
 
 Report each goal's progress across the spec beside the delivery lines: delivered item points
 over item points for each goal, with adjustment points in the overall weighting. The review

@@ -168,7 +168,7 @@ pairs. Quote a value containing a space, `=` or `"` with double quotes. Inside q
 | `onespec-checkpoint` | `build`, `failed_review_answers` | None |
 | `onespec-goal` | `build`, `goal`, `points` | None |
 | `onespec-delivery` | `build`, `goal`, `earned`, `result`, `note` | None |
-| `onespec-fix` | `build`, `points`, `note` | `patch` only when the defect came from one patch |
+| `onespec-fix` | `build`, `points`, `note` | `patch` only when the defect came from one patch; `cause=planning` only when the plan caused it |
 
 Use a build ID matching `[A-Z]{2,}[0-9]+`, a `skill_version` matching `x.y.z`, non-negative
 integer counts, complexity scores from 1 to 10, and an external-systems count. `planned_patches`
@@ -203,7 +203,7 @@ onespec-plan build=<ID> volume=<n> algorithmic=<n> architectural=<n> external_sy
 onespec-checkpoint build=<ID> failed_review_answers=<n>
 onespec-goal build=<ID> goal=<G1> points=<n>
 onespec-delivery build=<ID> goal=<G1> earned=<n> result=<verified|partial|failed|unverified> note="<evidence>"
-onespec-fix build=<ID> patch=<ID>.<k> points=<n> note="<what was fixed>"
+onespec-fix build=<ID> patch=<ID>.<k> cause=planning points=<n> note="<what was fixed>"
 ```
 
 
