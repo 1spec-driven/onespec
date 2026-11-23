@@ -52,7 +52,17 @@ Each build record contains these parts in order:
    (`<build_logs>/<ID>.build.log`); the file itself holds the logfmt lines
 7. Review
 
-A patch is one coherent, verified change; inside a build it lands as exactly one commit named `<TAG><n>.<k>`, the same string as its commit subject. Patch numbers restart at 1 for each build.
+At the start of a spec the author gives each goal points for its importance relative to the other
+goals, generously, around 100 each, written `(G<n>=<points>)` after the goal ID. Each backlog item
+adds points to the goal it serves, written `(G<n>+<points>)`; an item serving two goals carries
+both in one tag, `(G1+3,G2+2)`. The author assigns item points; the Planner may propose them,
+flagged as proposed. When a goal falls behind its intended balance, the author gives it dated
+adjustment points with a reason; a goal's progress is its delivered item points over its item
+points, and overall progress weights each goal's progress by its item points plus its adjustment
+points, so adjustment points need no delivery of their own. An item or patch without a tag is
+work tied to no goal.
+
+A patch is one coherent, verified change; inside a build it lands as exactly one commit named `<TAG><n>.<k>`, the same string as its commit subject. A plan breaks an item's points onto the patches that deliver them: each patch line carries its tag after its ID, `GT1.3 (G1+20,G2+30): <title>`, the tag stays in its commit subject, and the build's promise is the sum of its patch tags. Patch numbers restart at 1 for each build.
 
 A finished change spec is a record of what was built, not a plan: plan from this layout, never from a finished spec. Retiring a change spec keeps its `Status:` lines.
 
@@ -283,7 +293,7 @@ count or whose location does not exist, and a final `core=h/m/l project=h/m/l` l
 itself. Copy those counts into the `onespec-score` line and weigh the warnings; the reviewer's
 session retains the findings under its agent's model. A nonzero exit or timeout stops the review
 with a visible error. Without `[review] command`, say that the planning model is reviewing, load
-onereview through the host's normal skill mechanism when available, and assess the entire
+onereview through the agent's normal skill mechanism when available, and assess the entire
 build diff, including code the review subsequently fixed. Report core and project severities
 separately. Scoring does not widen acceptance fixes: present other findings to the author.
 Omit maintainability and findings when the checklist did not run.
@@ -304,13 +314,23 @@ pairs. Quote a value containing a space, `=` or `"` with double quotes. Inside q
 | `onespec-score` | `build`, `skill`, `skill_version`, `model`, `acceptance`, `blocked_live_steps`, `planned_patches`, `checklist` | `failed_clause` only with acceptance fail; `core_high`, `core_medium`, `core_low`, `project_high`, `project_medium`, `project_low` only when the checklist ran |
 | `onespec-finding` | `build`, `check`, `severity`, `location`, `note` | `rule` only for a project check |
 | `onespec-checkpoint` | `build`, `failed_review_answers` | None |
+| `onespec-goal` | `build`, `goal`, `points` | None |
+| `onespec-delivery` | `build`, `goal`, `earned`, `result`, `note` | None |
+| `onespec-fix` | `build`, `points`, `note` | `patch` only when the defect came from one patch |
 
 Use a build ID matching `[A-Z]{2,}[0-9]+`, a `skill_version` matching `x.y.z`, non-negative
 integer counts, complexity scores from 1 to 10, and an external-systems count. `planned_patches`
 may instead be `unknown`. Acceptance is exactly `pass` or `fail`; checklist is `ran` or `skipped`.
-Findings use a core check ID or `project`, severity `high`, `medium` or `low`, and a `file:line`
-location; a project finding includes the rule's text. Omit conditional keys when inapplicable.
+Findings use a core check ID, `project` or `planning`, severity `high`, `medium` or `low`, and a `file:line`
+location; a project finding includes the rule's text, and a planning finding counts toward planning
+impact, never the Builder's. Omit conditional keys when inapplicable.
 Telemetry derives the blocked-step percentage; do not print it as a report key.
+
+A goal ID matches `G[0-9]+`. Goal and fix `points` are positive integers; delivery `earned` is a
+non-negative integer no greater than the goal's promised points once joined. A delivery `result`
+is exactly `verified`, `partial`, `failed` or `unverified`; `verified` earns all the promised
+points, `partial` fewer, and `failed` and `unverified` earn none. A check that could not run or
+printed `unknown` earns nothing. A fix `patch` names the patch the defect came from, `<ID>.<k>`.
 
 Prepare the score and one line per finding at review time, the plan before execution, and the
 checkpoint count only after observing the author's review answers. A revised plan before
@@ -329,6 +349,9 @@ onespec-score build=<ID> skill=oneplan skill_version=<x.y.z> model=<model> accep
 onespec-finding build=<ID> check=<check> severity=<severity> location=<file:line> note="<one-line finding>"
 onespec-plan build=<ID> volume=<n> algorithmic=<n> architectural=<n> external_systems=<n>
 onespec-checkpoint build=<ID> failed_review_answers=<n>
+onespec-goal build=<ID> goal=<G1> points=<n>
+onespec-delivery build=<ID> goal=<G1> earned=<n> result=<verified|partial|failed|unverified> note="<evidence>"
+onespec-fix build=<ID> patch=<ID>.<k> points=<n> note="<what was fixed>"
 ```
 
 
@@ -336,6 +359,15 @@ Use actual acceptance evidence: an unobserved live clause cannot become `pass`. 
 `acceptance=fail` with the unobserved clause in `failed_clause`. Count planned patches blocked
 by live steps; preserve an unavailable planned-patch denominator as `unknown`. Prepare the
 assessment now and print it with the plan and observed answer count at the checkpoint.
+
+Prepare one `onespec-delivery` line per goal the build promised, judged patch by patch on the
+real product: sum the points of its patches whose promised outcome works. Award nothing for a
+missing, placeholder or `unknown` result, or for a check that could not run, and name the reason
+in the line's note. Report every untagged backlog item and patch as work tied to no goal. File a
+defect the plan caused as a finding with `check=planning`, so it counts toward planning impact,
+never the Builder's. For each defect the review itself fixes, prepare one `onespec-fix` line
+charged to the build that introduced it, with `patch=` when the defect came from one patch, and
+print it in the checkpoint's report block.
 
 ## Step 2: Plan the next build
 
@@ -410,6 +442,13 @@ Break the build into ordered atomic patches named `<TAG><n>.1…`, the same stri
 - Patch numbers restart at 1 for each build. Within a build, an executed patch
   freezes its number; unexecuted patches may be renumbered until the checkpoint
   approves the plan.
+- Break each taken-up backlog item's `(G<n>+<points>)` tags down onto the patches that deliver
+  them, writing each patch's tag after its patch ID (`<TAG><n>.<k> (G1+20,G2+30): <title>`); the
+  tag stays in the patch's commit subject. A patch with no tag is overhead tied to no goal.
+  Prepare one `onespec-goal` line per goal the plan takes up, with the summed points of its
+  patches, and print the lines with the plan at the checkpoint; the latest set before the
+  build's start line or first patch is the promise. Flag points the Planner proposed until the
+  author approves them.
 
 
 ### Record complexity before execution
