@@ -440,12 +440,15 @@ def _validate_review_locations(output: str, cwd: Path, head: str) -> None:
         raw, path, number = _finding_location(line)
         if Path(path).is_absolute() or '..' in Path(path).parts:
             raise ValueError(f'reviewer finding location {raw} is outside the repository: {line}')
-        try:
-            result = subprocess.run(['git', '-C', str(cwd), 'show', f'{head}:{path}'],
-                                    capture_output=True, timeout=30)
-        except (OSError, subprocess.TimeoutExpired) as error:
-            raise ValueError(f'Cannot check reviewer finding location {raw} at {head}: {error}: {line}') from error
-        if result.returncode:
+        # A project inside a larger repository may cite paths relative to its directory or to the root.
+        for spelling in (f'{head}:./{path}', f'{head}:{path}'):
+            try:
+                result = subprocess.run(['git', '-C', str(cwd), 'show', spelling], capture_output=True, timeout=30)
+            except (OSError, subprocess.TimeoutExpired) as error:
+                raise ValueError(f'Cannot check reviewer finding location {raw} at {head}: {error}: {line}') from error
+            if not result.returncode:
+                break
+        else:
             detail = result.stderr.decode('utf-8', errors='replace').strip()
             raise ValueError(f'reviewer finding location {raw} does not exist at {head}: {line}: {detail}')
         lines = result.stdout.decode('utf-8', errors='replace').splitlines()
