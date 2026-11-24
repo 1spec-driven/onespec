@@ -213,7 +213,7 @@ that the review did not run: use `acceptance=fail` and name the unobserved accep
 `failed_clause`. Obtain the blocked-live-step count from observed evidence or the build record;
 do not invent it. If required report evidence is unavailable, state the missing evidence in
 the human report instead of fabricating a valid line. Print the lines once in the final
-checkpoint message, with high-severity findings in its one-line summary. Remain read-only;
+checkpoint message, with its high-severity findings listed. Remain read-only;
 write no metric or finding into the project.
 
 ### Produce the report

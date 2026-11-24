@@ -496,8 +496,7 @@ Present in one message:
 - the previous build's open completion items and the new plan's grants, together
 - the summary of the next-build plan (improvement, acceptance check, patch list). The plan is committed; its approval and the author's answers are committed by the agent running `onebuild` before dispatch or execution.
 
-Show a one-line cost/quality summary at the checkpoint, naming unknown cost or evidence.
-When the checklist ran, include high-severity findings with that summary. After the author has
+When the checklist ran, list its high-severity findings at the checkpoint. After the author has
 answered the existing review questions, prepare the `onespec-checkpoint` line for the previous
 build with its observed `failed_review_answers` count. Print it with the prepared review,
 findings and plan in the checkpoint's single logfmt block. The checkpoint line does not repeat
