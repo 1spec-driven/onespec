@@ -36,7 +36,22 @@ class LaunchIdentity:
 @dataclass(frozen=True)
 class Command:
     program: str
+    model_flag: str
+    effort_flag: str | None = None
+    effort_prefix: str = ''
     identify: Callable[[Sequence[str], Path | None], LaunchIdentity] | None = None
+
+    def build(self, model: str | None, effort: str | None) -> tuple[str, ...]:
+        if effort is not None and self.effort_flag is None:
+            if model is None:
+                raise ValueError('effort requires a model for this agent')
+            model = f'{model}[effort={effort}]'
+        words = [self.program]
+        if model is not None:
+            words.extend((self.model_flag, model))
+        if effort is not None and self.effort_flag is not None:
+            words.extend((self.effort_flag, self.effort_prefix + effort))
+        return tuple(words)
 
 
 @dataclass(frozen=True)
@@ -177,16 +192,17 @@ def _codex_permissions(cwd: Path, policy: Policy, log_dir: Path | None = None) -
 
 
 AGENTS = {agent.name: agent for agent in (
-    Agent('claude', Command('claude'), sessions=Sessions('.claude/projects', '*.jsonl', _claude_text)),
-    Agent('codex', Command('codex'), _codex_permissions,
+    Agent('claude', Command('claude', '--model', '--effort'),
+          sessions=Sessions('.claude/projects', '*.jsonl', _claude_text)),
+    Agent('codex', Command('codex', '-m', '-c', 'model_reasoning_effort='), _codex_permissions,
           Sessions('.codex/sessions', 'rollout-*.jsonl', _codex_text,
                    archived_directory='.codex/archived_sessions', compressed_pattern='rollout-*.jsonl.zst',
                    activity_pattern='rollout-*.jsonl*')),
-    Agent('muse', Command('muse', _identify_muse),
+    Agent('muse', Command('muse', '--model', '--reasoning-effort', identify=_identify_muse),
           sessions=Sessions('.local/share/muse/sessions', 'session.jsonl', _muse_text)),
-    Agent('grok', Command('grok'), sessions=Sessions('.grok/sessions', 'chat_history.jsonl', _grok_text,
-                                                     activity_pattern='usage.json')),
-    Agent('cursor', Command('cursor-agent')),
+    Agent('grok', Command('grok', '-m', '--reasoning-effort'),
+          sessions=Sessions('.grok/sessions', 'chat_history.jsonl', _grok_text, activity_pattern='usage.json')),
+    Agent('cursor', Command('cursor-agent', '--model')),
     Agent('opencode', sessions=Sessions('.local/share/opencode', 'opencode.db')),
 )}
 
@@ -203,12 +219,3 @@ def get_sessions(name: str) -> Sessions:
     if sessions is None:
         raise ValueError(f'Agent {name!r} has no session logs.')
     return sessions
-
-
-def legacy_launch_identity(name: str, words: Sequence[str], settings_path: Path | None) -> LaunchIdentity | None:
-    program = Path(words[0]).name
-    for agent in AGENTS.values():
-        command = agent.command
-        if command and command.identify and (name == agent.name or program == command.program):
-            return command.identify(words, settings_path)
-    return None

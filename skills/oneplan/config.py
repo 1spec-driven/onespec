@@ -10,7 +10,20 @@ import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 
+if __package__:
+    from .agents import Agent, get_agent
+else:
+    from agents import Agent, get_agent
+
 _MAX_CONFIG_BYTES = 1024 * 1024
+
+
+@dataclass(frozen=True)
+class Builder:
+    agent: Agent
+    words: tuple[str, ...]
+    env: dict[str, str]
+    use_permissions: bool
 
 
 @dataclass(frozen=True)
@@ -131,8 +144,8 @@ def builder_settings(settings: dict, location: Path) -> dict:
     return dict(settings)
 
 
-def builder_commands(data: dict, location: Path) -> dict:
-    """Read Builder commands, rejecting retired table names."""
+def builder_tables(data: dict, location: Path) -> dict:
+    """Read Builder tables, rejecting retired table names."""
     if 'executors' in data:
         raise ValueError(f'Retired [executors] tables in {location}; use [builders].')
     builders = data.get('builders', {})
@@ -141,13 +154,43 @@ def builder_commands(data: dict, location: Path) -> dict:
     return builders
 
 
-def command_for_builder(name: str, entry: object, location: Path) -> str:
-    command = entry.get('command') if isinstance(entry, dict) else None
-    if not isinstance(command, str) or not command.strip():
-        raise ValueError(f'Missing builders.{name}.command in {location}')
-    if entry.get('permissions') not in (None, 'codex'):
-        raise ValueError(f'Unsupported builders.{name}.permissions in {location}; use codex or omit permissions.')
-    return command
+def _optional_string(entry: dict, key: str) -> str | None:
+    if key not in entry:
+        return None
+    value = entry[key]
+    if not isinstance(value, str) or not value.strip() or '\0' in value:
+        raise ValueError(f'{key} must be a non-empty string')
+    return value
+
+
+def read_builder(name: str, entry: object, location: Path) -> Builder:
+    try:
+        if not isinstance(entry, dict):
+            raise ValueError('expected a table')
+        if 'command' in entry:
+            raise ValueError('command is retired; use agent and optional model, effort, args and env')
+        agent_name = _optional_string(entry, 'agent')
+        if agent_name is None:
+            raise ValueError('agent is required')
+        agent = get_agent(agent_name)
+        if agent.command is None:
+            raise ValueError(f'agent {agent_name!r} cannot launch a Builder')
+        args = entry.get('args', [])
+        if not isinstance(args, list) or any(not isinstance(arg, str) or '\0' in arg for arg in args):
+            raise ValueError('args must be an array of strings')
+        env = entry.get('env', {})
+        if not isinstance(env, dict) or any(
+            not key or key.startswith('-') or '=' in key or '\0' in key or not isinstance(value, str) or '\0' in value
+            for key, value in env.items()
+        ):
+            raise ValueError('env must be a table of variable names and string values')
+        permissions = entry.get('permissions')
+        if permissions not in (None, 'codex') or (permissions is not None and agent.permissions is None):
+            raise ValueError('permissions = "codex" requires agent = "codex"; otherwise omit permissions')
+        words = agent.command.build(_optional_string(entry, 'model'), _optional_string(entry, 'effort'))
+        return Builder(agent, (*words, *args), env, permissions is not None)
+    except ValueError as error:
+        raise ValueError(f'Invalid builders.{name} in {location}: {error}') from error
 
 
 def launcher_words(template: str) -> list[str]:
@@ -162,11 +205,12 @@ def launcher_words(template: str) -> list[str]:
     return words
 
 
-def resolve_builder_program(data: dict, name: str, command: str) -> BuilderProgram:
-    program = command_words(command)[0]
+def resolve_builder_program(data: dict, name: str, builder: Builder) -> BuilderProgram:
+    program = builder.words[0]
     template = data.get('launcher', {}).get('which')
     if template is None:
-        executable = shutil.which(program)
+        path = builder.env.get('PATH')
+        executable = shutil.which(program) if path is None else shutil.which(program, path=path)
         if executable is None:
             raise ValueError(f'Builder {name}: program {program!r} is not executable on current PATH.')
         return BuilderProgram(executable, 'current PATH')
@@ -190,11 +234,10 @@ def validate_system_config() -> tuple[Path, dict[str, BuilderProgram]]:
         settings = data.get('settings', {})
         validate_settings(settings, location)
         build_logs_setting(settings, location)
-        table = builder_commands(data, location)
+        table = builder_tables(data, location)
         resolved = {}
         for name, entry in table.items():
-            command = command_for_builder(name, entry, location)
-            resolved[name] = resolve_builder_program(data, name, command)
+            resolved[name] = resolve_builder_program(data, name, read_builder(name, entry, location))
         selected = builder_settings(settings, location).get('builder', 'self')
         if selected != 'self' and selected not in table:
             raise ValueError(f'Unknown builder {selected!r}')
@@ -244,7 +287,7 @@ def validate_launcher_config(data: dict, location: Path) -> None:
     if not isinstance(settings, dict):
         raise ValueError('settings must be a table')
     builder_settings(settings, location)
-    builder_commands(data, location)
+    builder_tables(data, location)
     review = data.get('review', {})
     if not isinstance(review, dict):
         raise ValueError('review must be a table')
