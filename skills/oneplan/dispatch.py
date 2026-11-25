@@ -73,6 +73,7 @@ _MAX_INPUT_BYTES = 1024 * 1024
 _KEYS = ('review', 'builder', 'build_logs')
 _REVIEW_TIMEOUT = 30 * 60
 _MAX_REVIEW_BYTES = 1024 * 1024
+_MAX_REVIEW_LOCATIONS = 100
 _FINDING = re.compile(r'^onespec-finding build=\S+ check=(\S+) severity=(high|medium|low)(?=\s|$)')
 _LOCATION = re.compile(r'location=(?:"((?:[^"\\]|\\.)*)"|([^\s]+))')
 _SEVERITIES = ('high', 'medium', 'low')
@@ -460,12 +461,15 @@ def _finding_location(line: str) -> tuple[str, str, int]:
 
 def _location_warnings(output: str, cwd: Path, head: str) -> list[str]:
     warnings = []
-    for line in output.splitlines():
-        if line.startswith('onespec-finding '):
-            try:
-                _check_location(line, cwd, head)
-            except ValueError as error:
-                warnings.append(f'warning: {error}')
+    findings = (line for line in output.splitlines() if line.startswith('onespec-finding '))
+    for number, line in enumerate(findings, 1):
+        if number > _MAX_REVIEW_LOCATIONS:
+            warnings.append(f'warning: checked the first {_MAX_REVIEW_LOCATIONS} reviewer locations; check the remaining locations manually.')
+            break
+        try:
+            _check_location(line, cwd, head)
+        except ValueError as error:
+            warnings.append(f'warning: {error}')
     return warnings
 
 
