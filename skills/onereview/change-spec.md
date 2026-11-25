@@ -23,8 +23,8 @@ The spec grows one build at a time. A build is numbered `<TAG><n>` when it is pl
 
 Each build record begins with a `Status:` line:
 
-- `Status: planned, awaiting author checkpoint`
-- `Status: planned, approved <date>` — the author approved the plan at the checkpoint, by saying so or by invoking `onebuild` on it; OneBuild commits the approval before dispatch or execution
+- `Status: planned, awaiting author checkpoint` — keep the proposed record uncommitted and revise it in place
+- `Status: planned, approved <date>` — the Planner or OneBuild commits the record with the author's answers at approval, before dispatch or execution
 - `Status: executed, pending author verification` — every patch is committed, but acceptance has a clause only the author can discharge
 - `Status: implemented <date> (commits <TAG><n>.*)`
 
