@@ -39,8 +39,11 @@ Use `builder: <name>` as the invocation override; OneBuild passes it as `dispatc
 Read TOML from `$ONESPEC_CONFIG` when set. Otherwise read `onespec/config.toml` under the
 platform's standard user config directory: macOS `~/Library/Application Support`, Linux
 `$XDG_CONFIG_HOME` or `~/.config`, Windows `%APPDATA%`. Settings live in `[settings]`;
-`[builders.<name>]` supplies a `command`; `[launcher]` supplies its `command` template.
-A Builder may set `permissions = "codex"` beside its `command`. Dispatch then sets approval
+`[builders.<name>]` names an `agent` (`claude`, `codex`, `muse`, `grok` or `cursor`). Omit
+`model` or `effort` to use the agent's defaults. Cursor requires a model when setting effort.
+Use an `args` array for additional arguments and an `env` table for Builder environment variables.
+The Builder's `command` field is retired. `[launcher]` still supplies its `command` template.
+A Codex Builder may set `permissions = "codex"`. Dispatch then sets approval
 `never` and selects a profile extending `:workspace`, with the repository's git common
 directory and the current build's `ALLOW: write <path>` entries writable. Paths must be
 absolute after home expansion; spaces and quotes remain literal. A relative path or an

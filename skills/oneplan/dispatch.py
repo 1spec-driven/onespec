@@ -5,6 +5,7 @@ import json
 import math
 import os
 import re
+import shlex
 import subprocess
 import sys
 import threading
@@ -12,15 +13,7 @@ import uuid
 from pathlib import Path
 
 if __package__:
-    from .agents import (
-        LAUNCH_RECORDS,
-        LaunchIdentity,
-        PermissionOptions,
-        Policy,
-        get_agent,
-        legacy_launch_identity,
-    )
-    from .agents import resolve_muse_effort as _resolve_muse_effort
+    from .agents import LAUNCH_RECORDS, LaunchIdentity, PermissionOptions, Policy
     from .authoritems import open_items
     from .build_sections import (
         BUILD_ID,
@@ -33,32 +26,21 @@ if __package__:
     from .config import (
         archive_directory,
         build_logs_setting,
-        builder_commands,
         builder_settings,
+        builder_tables,
         close_words,
-        command_for_builder,
         launcher_words,
+        read_builder,
         read_config,
         resolve_builder_program,
         review_words,
         validate_settings,
         wait_words,
     )
-    from .config import (
-        command_words as _words,
-    )
 else:
     sys.dont_write_bytecode = True
     sys.path.insert(0, str(Path(__file__).resolve().parent))
-    from agents import (
-        LAUNCH_RECORDS,
-        LaunchIdentity,
-        PermissionOptions,
-        Policy,
-        get_agent,
-        legacy_launch_identity,
-    )
-    from agents import resolve_muse_effort as _resolve_muse_effort
+    from agents import LAUNCH_RECORDS, LaunchIdentity, PermissionOptions, Policy
     from authoritems import open_items
     from build_sections import (
         BUILD_ID,
@@ -71,19 +53,16 @@ else:
     from config import (
         archive_directory,
         build_logs_setting,
-        builder_commands,
         builder_settings,
+        builder_tables,
         close_words,
-        command_for_builder,
         launcher_words,
+        read_builder,
         read_config,
         resolve_builder_program,
         review_words,
         validate_settings,
         wait_words,
-    )
-    from config import (
-        command_words as _words,
     )
 
 _MAX_INPUT_BYTES = 1024 * 1024
@@ -94,9 +73,6 @@ _MAX_REVIEW_LOCATIONS = 100
 _FINDING = re.compile(r'^onespec-finding build=\S+ check=(\S+) severity=(high|medium|low)(?=\s|$)')
 _LOCATION = re.compile(r'location=(?:"((?:[^"\\]|\\.)*)"|([^\s]+))')
 _SEVERITIES = ('high', 'medium', 'low')
-
-
-_codex_permissions = get_agent('codex').permissions
 
 
 def _text(path: Path) -> str:
@@ -191,10 +167,6 @@ def _allowances(spec: Path, build: str) -> Policy:
     return Policy(tuple(dict.fromkeys(paths)), network)
 
 
-def resolve_muse_effort(builder_command: str, settings_path: Path | None = None) -> tuple[str, str]:
-    return _resolve_muse_effort(_words(builder_command), settings_path)
-
-
 def _record_launch(archive: Path, terminal: str, identity: LaunchIdentity) -> None:
     line = identity.log_line(terminal)
     path = archive / LAUNCH_RECORDS
@@ -237,23 +209,18 @@ def launch(spec: Path, *, skill: Path, builder: str | None = None, executor: str
     selected = settings['builder']
     build_logs = project_settings.get('build_logs') or build_logs_setting(configured, location)
     log_directory, log_path = _build_log(cwd, build_logs, build, redo)
-    table = builder_commands(data, location)
+    table = builder_tables(data, location)
     allowances = Policy(()) if is_redo(redo) else _allowances(spec, build)
     if selected == 'self':
         return {'build': build, 'builder': 'self', 'build_log': str(log_path)}
     if selected not in table:
-        raise ValueError(f'Unknown builder {selected!r} in {location}; configure builders.{selected}.command.')
-    entry = table[selected]
-    builder_command = command_for_builder(selected, entry, location)
-    try:
-        builder_words = _words(builder_command)
-    except ValueError as error:
-        raise ValueError(f'Invalid builders.{selected}.command in {location}: {error}') from error
-    if not builder_words or not builder_words[0]:
-        raise ValueError(f'Empty command for Builder {selected} in {location}; configure builders.{selected}.command with a program.')
-    identity = legacy_launch_identity(selected, builder_words, muse_settings)
-    permissions = _codex_permissions if entry.get('permissions') else None
-    options = (permissions(cwd, allowances, log_directory) if permissions else None) or PermissionOptions()
+        raise ValueError(f'Unknown builder {selected!r} in {location}; configure builders.{selected}.agent.')
+    definition = read_builder(selected, table[selected], location)
+    command = definition.agent.command
+    identify = command.identify if command else None
+    identity = identify(definition.words, muse_settings) if identify else None
+    permissions = definition.agent.permissions if definition.use_permissions else None
+    options = permissions(cwd, allowances, log_directory) if permissions else PermissionOptions()
     launcher = data.get('launcher', {})
     template = launcher.get('command') if isinstance(launcher, dict) else None
     if not isinstance(template, str) or not template.strip():
@@ -261,7 +228,7 @@ def launch(spec: Path, *, skill: Path, builder: str | None = None, executor: str
     words = launcher_words(template)
     if not skill.is_file():
         raise ValueError(f'Cannot find the onebuild skill: {skill}')
-    program = resolve_builder_program(data, selected, builder_command)
+    program = resolve_builder_program(data, selected, definition)
     name = name or 'onebuild-' + uuid.uuid4().hex[:12]
     task = f'Execute build {build}: apply the onebuild skill at {json.dumps(str(skill.resolve()))} to the change spec {json.dumps(str(spec.resolve()))}.\nbuilder: self\nterminal: {name}'
     if is_redo(redo):
@@ -269,12 +236,20 @@ def launch(spec: Path, *, skill: Path, builder: str | None = None, executor: str
                  '\nSkip every live step in the original plan. A redo repeats code work only; '
                  'write nothing outside its worktree and temporary directories. '
                  'Log each skipped live step in the Builder log as event=skip message="live step skipped in redo".')
-    values = {'{name}': [name], '{cwd}': [str(cwd.resolve())], '{builder_command}': [*builder_words, *options.args], '{task}': [task]}
+    builder_words = [*definition.words, *options.args]
+    env = definition.env | options.env
+    # Pass settings to the Builder even when the launcher starts it in a separate service.
+    launch_words = ['env', *(f'{key}={value}' for key, value in env.items()), *builder_words] if env else builder_words
+    values = {'{name}': [name], '{cwd}': [str(cwd.resolve())], '{builder_command}': launch_words, '{task}': [task]}
     argv = [argument for word in words for argument in values.get(word, [word])]
-    environment = {'env': os.environ | options.env} if options.env else {}
+    display = subprocess.list2cmdline(builder_words) if os.name == 'nt' else shlex.join(builder_words)
+    print(f'Builder {selected}: {display}', file=sys.stderr, flush=True)
     try:
-        result = subprocess.run(argv, cwd=cwd, timeout=30, check=False, **environment)
-    except (OSError, subprocess.TimeoutExpired) as error:
+        result = subprocess.run(argv, cwd=cwd, timeout=30, check=False)
+    except subprocess.TimeoutExpired as error:
+        raise RuntimeError(f'Builder launcher timed out after {error.timeout} seconds for {name}. '
+                           'A terminal may remain; inspect it before retrying.') from error
+    except OSError as error:
         raise RuntimeError(f'Builder launcher failed for {name}: {error}. A terminal may remain; inspect it before retrying.') from error
     if result.returncode:
         raise RuntimeError(f'Builder launcher exited with status {result.returncode} for {name}. Inspect its output and any remaining terminal before retrying.')
@@ -284,8 +259,8 @@ def launch(spec: Path, *, skill: Path, builder: str | None = None, executor: str
             'program': program.executable, 'environment': program.environment,
             'build_log': str(log_path),
             **({'model': identity.model, 'effort': identity.effort} if identity is not None else {}),
-            'permissions': 'codex allowlist; approval never' if options.args else 'Builder runs with its own permissions',
-            **({'network': 'on' if allowances.network else 'off'} if options.args else {})}
+            'permissions': 'codex allowlist; approval never' if permissions else 'Builder runs with its own permissions',
+            **({'network': 'on' if allowances.network else 'off'} if permissions else {})}
 
 
 def wait_terminal(name: str, seconds: float, *, config: Path | None = None) -> dict[str, str]:
