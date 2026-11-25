@@ -36,8 +36,8 @@ The spec grows one build at a time. A build is numbered `<TAG><n>` when it is pl
 
 Each build record begins with a `Status:` line:
 
-- `Status: planned, awaiting author checkpoint`
-- `Status: planned, approved <date>` — the author approved the plan at the checkpoint, by saying so or by invoking `onebuild` on it; OneBuild commits the approval before dispatch or execution
+- `Status: planned, awaiting author checkpoint` — keep the proposed record uncommitted and revise it in place
+- `Status: planned, approved <date>` — the Planner or OneBuild commits the record with the author's answers at approval, before dispatch or execution
 - `Status: executed, pending author verification` — every patch is committed, but acceptance has a clause only the author can discharge
 - `Status: implemented <date> (commits <TAG><n>.*)`
 
@@ -157,10 +157,11 @@ when it builds as `self`; an error or open item stops execution.
 
 ### Plan approval
 
-The author approves the plan at the checkpoint and the Planner sets `Status: planned, approved <date>`.
-The Planner commits the new build record when it writes it, as `<TAG><n>: Plan <title>`.
-Running `/onebuild` also approves its named plan. The agent running OneBuild sets the approved status
-and commits it with the author's answers as `<TAG><n>: Approve the plan` before dispatching or before the first patch.
+The Planner leaves the new build record uncommitted with `Status: planned, awaiting author checkpoint`.
+Revise an early replan in place. The author approves the plan at the checkpoint or by invoking
+`/onebuild` on the named plan. At approval, the Planner or the agent running OneBuild sets
+`Status: planned, approved <date>` and commits the build record and the author's answers together as
+`<TAG><n>: Approve the plan` before dispatch or the first patch.
 When that approval is already committed, preserve it without an empty commit. Preserve an already-approved build's grants and answer conditions.
 
 ### Builder log file and relaunching
@@ -486,7 +487,7 @@ facts about external systems. Do not put the Builder's identity into this line.
 
 ## Step 4: Author checkpoint
 
-Make proposed changes to the change spec: append the new build record after the existing ones, with `Status: planned, awaiting author checkpoint`; the backlog stays last. Commit the new record as `<TAG><n>: Plan <title>` when it is written. When the author approves the plan, set `Status: planned, approved <date>`, then, when the project declares checkpoint commands, start one terminal tab for the author that runs the previous build's review and then the new build's authorize, so the author answers everything in one sitting. A failed review answer ends the sitting: rework the plan before asking for authorization. For other projects, read the change spec's author answers at this checkpoint, resolve unclear
+Append the proposed build record after the existing builds and before the backlog. Follow Plan approval and keep the proposal uncommitted at the checkpoint. When the project declares checkpoint commands, start one terminal tab for the author that runs the previous build's review and then the new build's authorize, so the author answers everything in one sitting. A failed review answer ends the sitting: rework the plan before asking for authorization. For other projects, read the change spec's author answers at this checkpoint, resolve unclear
 intent with the author and preserve their conditions. Do not write a separate log or watch the author.
 Keep the plan reviewable in the change spec and chat. After approval, start the named Builder through
 OneBuild or let the author invoke it directly; follow the terminal hand-off when delegated.
@@ -494,7 +495,7 @@ OneBuild or let the author invoke it directly; follow the terminal hand-off when
 Present in one message: 
 - the previous-build review (acceptance result, any uncommitted fix diff with its verification and a proposed commit message, reflection)
 - the previous build's open completion items and the new plan's grants, together
-- the summary of the next-build plan (improvement, acceptance check, patch list). The plan is committed; its approval and the author's answers are committed by the agent running `onebuild` before dispatch or execution.
+- the summary of the next-build plan (improvement, acceptance check, patch list)
 
 When the checklist ran, list its high-severity findings at the checkpoint. After the author has
 answered the existing review questions, prepare the `onespec-checkpoint` line for the previous

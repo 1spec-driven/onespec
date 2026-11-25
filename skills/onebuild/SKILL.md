@@ -99,10 +99,11 @@ when it builds as `self`; an error or open item stops execution.
 
 ### Plan approval
 
-The author approves the plan at the checkpoint and the Planner sets `Status: planned, approved <date>`.
-The Planner commits the new build record when it writes it, as `<TAG><n>: Plan <title>`.
-Running `/onebuild` also approves its named plan. The agent running OneBuild sets the approved status
-and commits it with the author's answers as `<TAG><n>: Approve the plan` before dispatching or before the first patch.
+The Planner leaves the new build record uncommitted with `Status: planned, awaiting author checkpoint`.
+Revise an early replan in place. The author approves the plan at the checkpoint or by invoking
+`/onebuild` on the named plan. At approval, the Planner or the agent running OneBuild sets
+`Status: planned, approved <date>` and commits the build record and the author's answers together as
+`<TAG><n>: Approve the plan` before dispatch or the first patch.
 When that approval is already committed, preserve it without an empty commit. Preserve an already-approved build's grants and answer conditions.
 
 ### Builder log file and relaunching
@@ -182,7 +183,7 @@ for it before a retry. Apply this rule with both author-item and checkpoint-comm
 0. **Resolve and dispatch** before implementing any patch. Resolve the selected Builder using
    OneSpec settings without starting it. Before dispatching or executing, this invocation approves
    a build still awaiting its checkpoint: set `Status: planned, approved <date>` before the first
-   patch. Commit the approved status and the author's answers as `<TAG><n>: Approve the plan`
+   patch. Commit the approved record and the author's answers as `<TAG><n>: Approve the plan`
    before dispatching or before the first patch; keep an existing committed approval. Preserve existing grants and answer conditions.
 
    Run the bundled
@@ -210,13 +211,14 @@ for it before a retry. Apply this rule with both author-item and checkpoint-comm
    error must not replace the original error.
 
 1. **Implement** the patch. Stay within its planned scope.
-2. **Verify** the patch demonstrates its planned change: where test-coverable, its test fails before the patch and passes after. The full test suite must be green — the project must be clean for a patch to commit. Green is necessary but not sufficient: if the patch claims a live or external effect (a provider calls us, a platform capability enabled, a credential provisioned), verify by observing that real effect — a synthetic stand-in proves the handler, not the claim. This holds equally when the patch depends on anything the repository does not control, for example another tool's logs or an API's responses: verify against the real thing in this patch, and build fixtures from captured real samples. Judge against the planned claim, not a narrowed post-hoc claim. If the real effect cannot be observed as true (never attempted, inconclusive, or denied), stop before commit — missing proof is a block, not a skip.
+2. **Verify** the patch demonstrates its planned change: where test-coverable, its test fails before the patch and passes after. The full test suite must be green — the project must be clean for a patch to commit. Green is necessary but not sufficient: if the patch claims a live or external effect (a provider calls us, a platform capability enabled, a credential provisioned), verify by observing that real effect — a synthetic stand-in proves the handler, not the claim. This holds equally when the patch depends on anything the repository does not control, for example another tool's logs or an API's responses: verify against the real thing in this patch. Build each fixture from a sample captured on the path the claim covers, such as a dispatched session or a project in a repository subdirectory. Judge against the planned claim, not a narrowed post-hoc claim. If the real effect cannot be observed as true (never attempted, inconclusive, or denied), stop before commit — missing proof is a block, not a skip.
 3. **Pre-commit checks**:
    - Confirm the worktree contains only the intended patch scope.
    - Every changed line traces to the patch's stated invariant or to machinery that invariant requires (imports, type plumbing, test setup). A line that traces to neither belongs to another patch: move it out, or report it to the author before committing.
    - Stop for blocking problems or unspecified UI/interaction surfaced by a dependency.
    - A live/external step that comes back denied, unavailable, or not-authorized — or whose claimed effect cannot be observed — is a blocker even with a green suite. Report it to the author verbatim and stop: do not commit this patch, do not start later patches — that report is the deliverable. Don't route around it: no silent continue, no "pending"/"skipped" status, no marking the patch done, no synthetic proof. Blocked ≠ done; the author decides next.
    - For user-facing work: check against mature desktop software quality, treat library defaults as implementation details, verify new limits at the limit, map tests across affected workflows and failure paths, and document non-default product choices in the change spec.
+
 4. **Update status**  mark the current patch checkbox `[x]` in the build plan. Leave it unchecked if blocked.
 5. **Commit** in one atomic step. Copy the current patch's `<TAG><n>.<k>: <title>`
    verbatim from the change spec's build record as the commit subject, including its goal
@@ -252,8 +254,8 @@ The spec grows one build at a time. A build is numbered `<TAG><n>` when it is pl
 
 Each build record begins with a `Status:` line:
 
-- `Status: planned, awaiting author checkpoint`
-- `Status: planned, approved <date>` — the author approved the plan at the checkpoint, by saying so or by invoking `onebuild` on it; OneBuild commits the approval before dispatch or execution
+- `Status: planned, awaiting author checkpoint` — keep the proposed record uncommitted and revise it in place
+- `Status: planned, approved <date>` — the Planner or OneBuild commits the record with the author's answers at approval, before dispatch or execution
 - `Status: executed, pending author verification` — every patch is committed, but acceptance has a clause only the author can discharge
 - `Status: implemented <date> (commits <TAG><n>.*)`
 
