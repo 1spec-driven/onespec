@@ -364,6 +364,9 @@ failures name the terminal and leave it available for inspection with `hc read <
 
 ## Local telemetry setup
 
+Install `onespec[telemetry]` to use telemetry commands. In the OneSpec checkout, `uv sync`
+installs the telemetry extra into the workspace environment.
+
 Run `onespec tele setup` to validate the system config and each Builder program on PATH,
 then configure Claude Code's quota status line. Settings use `$CLAUDE_CONFIG_DIR/settings.json`
 or `~/.claude/settings.json`. Setup preserves other keys and an existing telemetry command;
