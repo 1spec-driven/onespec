@@ -22,6 +22,7 @@ from onespec.build import (
     render_guide_diagrams,
     write_guide_diagrams,
 )
+from onespec.build_log import append_log_line, format_log_record
 from onespec.build_usage import (
     BuildUsage,
     collect_segments,
@@ -115,7 +116,7 @@ app.command(tele)
 launcher = cyclopts.App(name="launch", help="Launch a Builder and confirm task delivery.")
 app.command(launcher)
 
-log = cyclopts.App(name="log", help="Locate Builder logs.")
+log = cyclopts.App(name="log", help="Locate and write Builder logs.")
 app.command(log)
 
 
@@ -126,6 +127,17 @@ def log_path(build: str, *, redo: int = 0) -> None:
         print(build_log_path(Path.cwd(), build, redo, archive=archive_directory()))
     except (OSError, ValueError) as error:
         print(f'onespec log path: {error}', file=sys.stderr)
+        raise SystemExit(1)
+
+
+@log.command(name="write")
+def log_write(build: str, *pairs: str, redo: int = 0) -> None:
+    """Append one timestamped Builder log record from key=value arguments."""
+    try:
+        record = format_log_record(pairs)
+        append_log_line(build_log_path(Path.cwd(), build, redo, archive=archive_directory()), record)
+    except (OSError, ValueError) as error:
+        print(f'onespec log write: {error}', file=sys.stderr)
         raise SystemExit(1)
 
 

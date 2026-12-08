@@ -1,8 +1,64 @@
-"""Read OneSpec Builder log records."""
+"""Read and write OneSpec Builder log records."""
 
+import re
 import shlex
 from collections.abc import Iterator
+from datetime import UTC, datetime
 from pathlib import Path
+
+_KEY = re.compile(r'[A-Za-z_][A-Za-z0-9_.-]*')
+_UNQUOTED = re.compile(r'''[^\s="'\\]+''')
+_SHA = re.compile(r'[0-9a-fA-F]{8}')
+_PRIORITY = {key: index for index, key in enumerate((
+    'event', 'message', 'result', 'verdict', 'error', 'passed', 'failed', 'skipped', 'counts', 'attempt',
+))}
+
+
+def log_timestamp() -> str:
+    return datetime.now(UTC).strftime('%Y-%m-%dT%H:%M')
+
+
+def _quote(value: str) -> str:
+    if _UNQUOTED.fullmatch(value):
+        return value
+    return '"' + value.replace('\\', '\\\\').replace('"', '\\"') + '"'
+
+
+def format_log_record(pairs: tuple[str, ...]) -> str:
+    """Validate Builder fields and format one timestamped logfmt record."""
+    fields: dict[str, str] = {}
+    for pair in pairs:
+        key, separator, value = pair.partition('=')
+        if not separator or not _KEY.fullmatch(key):
+            raise ValueError(f'Invalid key=value pair: {pair!r}')
+        if key == 'time':
+            raise ValueError('time is stamped by OneSpec')
+        if key in fields:
+            raise ValueError(f'Repeated log key: {key}')
+        if any(char in value for char in '\r\n\0'):
+            raise ValueError(f'{key} must fit in a single log field')
+        if key in {'head', 'tree', 'commit'} and not _SHA.fullmatch(value):
+            raise ValueError(f'{key} must be eight hexadecimal digits')
+        fields[key] = value
+    if not fields.get('event'):
+        raise ValueError('Supply a nonempty event key')
+    ordered = sorted(fields, key=lambda key: _PRIORITY.get(key, len(_PRIORITY)))
+    parts = [*(f'{key}={_quote(fields[key])}' for key in ordered), f'time={log_timestamp()}']
+    if fields['event'] == 'start':
+        return ' '.join(parts)
+    lines = [parts[0]]
+    for part in parts[1:]:
+        if len(lines[-1]) + 1 + len(part) > 120:
+            lines.append('  ' + part)
+        else:
+            lines[-1] += ' ' + part
+    return '\n'.join(lines)
+
+
+def append_log_line(path: Path, record: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open('a', encoding='utf-8', newline='\n') as log:
+        log.write(record + '\n')
 
 
 def log_events(path: Path, event: str) -> Iterator[dict[str, str]]:

@@ -17,11 +17,12 @@ Read the planned build ID from the change spec and print `OneSpec build: <ID>` a
 assistant line at the start of this invocation. Do not invent an ID. When the task supplies `redo: <n>`, print
 `OneSpec build: <ID> redo=<n>` instead; keep this identity across restarts.
 A redo repeats code work only. Skip every live step in the original plan, write only to its
-worktree, temporary directories and its Builder log, and log each skipped live step in the
-Builder log as `event=skip message="live step skipped in redo"`.
+worktree, temporary directories and its Builder log. Log each skipped live step with
+`onespec log write <ID> --redo <n> event=skip 'message=live step skipped in redo'`.
 
-When the task supplies `terminal: <name>`, make the first Builder log line
-`event=start terminal=<name>` so the reviewing OnePlan can close this terminal.
+When the task supplies `terminal: <name>`, write the first Builder log line with
+`onespec log write <ID> event=start terminal=<name>` and include `--redo <n>` for a redo.
+This records the terminal for the reviewing OnePlan to close.
 
 ## OneSpec settings
 
@@ -108,29 +109,12 @@ When that approval is already committed, preserve it without an empty commit. Pr
 
 ### Builder log file and relaunching
 
-The Builder writes its log to the absolute path supplied by dispatch, creating its folder on the
-first write. Each project has one folder under the OneSpec log directory. A redo's log is named
-`<ID>.redo<n>.build.log` in the main checkout's folder. The build record's `**Builder log.**`
-section holds only the path, which the Planner writes when it plans the build.
-The Builder writes one logfmt line per outcome — a patch's verification, a dependency check, an attempt,
-being stuck, resuming, the final acceptance or the hand-off. Quoted command output goes to the evidence
-file the line names. Order a line's keys by importance to the author: `event` first,
-then `message` with free text saying what was checked, attempted or blocked, then the outcome (`result` or
-`verdict`, then `error`, counts or the attempt), then the remaining details, and end with `time`. Leave out keys
-the section already implies, such as `build`; put context the author rarely needs after the details.
-A line over 120 characters wraps between pairs, with continuation lines indented two spaces.
-The initial `event=start terminal=<name>` stays on one line. Commit and tree SHAs use 8 hex digits.
-Keep the acceptance command, head, tree, verdict, counts and evidence path in the log; put
-`python`, `uv`, `host`, `platform` and the script hash in the evidence file it names. For example:
-
-```logfmt
-event=verify message="farewell.txt reads goodbye" result=pass time=2026-11-18T15:10
-event=attempt message="live provider check" attempt=1/2 time=2026-11-18T15:11
-event=stuck message="needs the token file in the temporary directory" time=2026-11-18T15:12
-event=accept message="final acceptance" verdict=pass passed=42 failed=0 skipped=0
-  command="uv run pytest -q -rs" evidence="/tmp/onespec-sc2/accept.txt" head=1234abcd tree=5678abcd
-  time=2026-11-18T15:13
-```
+The Builder runs `onespec log write <ID> [--redo <n>] key=value…` from the project for each verification,
+dependency check, attempt, blockage, resumption, acceptance and hand-off. Pass a value with spaces as one
+shell argument. The command creates the log folder, orders fields and stamps `time`. Use eight hex digits for
+commit and tree SHAs. The build record's `**Builder log.**` section holds the log path the Planner chose.
+Keep command output, Python and uv versions, host, platform and the script hash in the evidence file named
+by the log record. Keep the acceptance command, head, tree, verdict, counts and evidence path in the log.
 
 A stuck Builder reports to the Planner in chat when watched or with an `event=stuck` line, then stops.
 This makes an unplanned checkpoint: if the author must act, only the Planner writes the author item.
@@ -301,8 +285,8 @@ is a build not delivered.
    its accept command unchanged: it asks nothing. An unanswered required action stops the run;
    report it without answering or routing around it. Build-level verification beyond the patches'
    runs only when the plan names it. No step re-runs a check that already ran on the same code.
-7. **Record final acceptance in the Builder log file.** Record command, head, tree, verdict, counts
-   and evidence path, together with the per-check outcomes. Use the shared Builder log format;
+7. **Record final acceptance through `onespec log write`.** Record command, head, tree, verdict, counts
+   and evidence path, together with the per-check outcomes.
    quoted command output belongs in the evidence file the line names, not in the log itself. Keep
    environment details and the script hash in the evidence file it names. Raw evidence stays
    outside the repository, and the final acceptance does not repeat a live check a patch already
