@@ -44,7 +44,8 @@ def score_rows(path: Path) -> tuple[list[tuple[str, ...]], list[str]]:
                 warn(warnings, f'{path}: {block["warning"]}')
                 continue
             build, label = block['build'], block['kind']
-            project = projects.resolve(project, entry.get('session_project', project), build, warnings)
+            if not entry.get('build_log'):
+                project = projects.resolve(project, entry.get('session_project', project), build, warnings)
             # A copied message keeps its timestamp; a separate review printing the same line does not.
             identity = project, build, timestamp, raw
             if identity not in distinct:

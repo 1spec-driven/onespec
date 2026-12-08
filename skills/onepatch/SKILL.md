@@ -64,9 +64,8 @@ Run test-fail-fix-reflect strictly:
 A quick fix implements directly, runs the directly related existing tests, and writes no new test and no reflect.
 
 When the fix repairs a defect a build introduced and the defective build's change spec tracks
-goals, print one `onespec-fix` line for it in the
-delivery report, charged to that build with the fixer's point estimate and `patch=` when the
-defect came from one patch: `onespec-fix build=<ID> patch=<ID>.<k> points=<n> note="<what was fixed>"`.
+goals, append an `onespec-fix` line with `onespec report` and use `onespec report --help` for its keys.
+Charge the fixer's point estimate to the build and include `patch` when the defect came from one patch.
 Add `cause=planning` when the build's plan caused the defect; that fix is charged to planning.
 Charge at least the points of that patch, or the build's points per patch when the defect
 traces to no single patch.

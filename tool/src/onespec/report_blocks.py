@@ -11,8 +11,10 @@ from filelock import Timeout
 
 from onespec.agents import get_sessions
 from onespec.archive import append_record, locked_records, warn
+from onespec.build_log import append_log_line, log_timestamp
 from onespec.build_sections import BUILD_ID
 from onespec.build_usage import Segment, _records, agent_log_paths, stamp
+from onespec.dispatch import build_log_path, main_checkout, project_log_folder
 from onespec.metrics import defined_builds, patch_points, planned
 from onespec.runs import _muse_records
 from onespec.telemetry import archive_directory
@@ -22,6 +24,7 @@ _CLOSE = re.compile(r'(?m)^```[ \t]*(?:\n|$)')
 _LINE = re.compile(r'(?m)^(onespec-(?:plan|score|finding|checkpoint|goal|delivery|fix)(?:/[^\s]+)?)(?=\s|$)[^\r\n]*')
 _PAIR = re.compile(r'([a-z_]+)=(?:"((?:[^"\\]|\\["\\])*)"|([^\s"=]+))(?= |$)')
 _BUILD = re.compile(BUILD_ID)
+_BUILD_LOG = re.compile(rf'({BUILD_ID})(?:\.redo([1-9][0-9]*))?\.build\.log')
 _GOAL = re.compile(r'G[0-9]+')
 _PATCH_ID = re.compile(BUILD_ID + r'\.[0-9]+')
 _RESULTS = ('verified', 'partial', 'failed', 'unverified')
@@ -40,6 +43,11 @@ _REQUIRED = {
 }
 _COUNTS = _CHECKLIST_KEYS | {'external_systems', 'blocked_live_steps', 'planned_patches', 'failed_review_answers', 'points', 'earned'}
 _CORE_CHECKS = frozenset(('F1', 'F2', 'F3', 'F4', 'F5', 'S1', 'S2', 'S3', 'D1', 'D2', 'D3', 'E1', 'E2', 'T1', 'T2', 'P1'))
+_CONDITIONAL_KEYS = {
+    'onespec-score': {'acceptance=fail': {'failed_clause'}, 'checklist=ran': _CHECKLIST_KEYS},
+    'onespec-finding': {'check=project': {'rule'}},
+    'onespec-fix': {'a known patch': {'patch'}, 'a planning defect': {'cause'}},
+}
 
 
 type _ReportSource = tuple[int, str, str, str | None, bool]
@@ -87,18 +95,21 @@ def _count(value: str, key: str) -> int:
 
 
 def _validate(kind: str, fields: dict) -> dict[str, int] | None:
-    if any(not value or '<' in value or '>' in value for value in fields.values()):
-        raise ValueError('empty or placeholder report value')
+    for key, value in fields.items():
+        if not value or '<' in value or '>' in value:
+            raise ValueError(f'{key} has an empty or placeholder value')
     if not _BUILD.fullmatch(fields.get('build', '')):
         raise ValueError('missing or invalid build ID')
     expected = _REQUIRED[kind]
     if kind == 'onespec-score':
-        if fields.get('acceptance') not in ('pass', 'fail') or fields.get('checklist') not in ('ran', 'skipped'):
-            raise ValueError('invalid acceptance or checklist value')
+        if fields.get('acceptance') not in ('pass', 'fail'):
+            raise ValueError('acceptance must be pass or fail')
+        if fields.get('checklist') not in ('ran', 'skipped'):
+            raise ValueError('checklist must be ran or skipped')
         if fields['acceptance'] == 'fail':
-            expected |= {'failed_clause'}
+            expected |= _CONDITIONAL_KEYS[kind]['acceptance=fail']
         if fields['checklist'] == 'ran':
-            expected |= _CHECKLIST_KEYS
+            expected |= _CONDITIONAL_KEYS[kind]['checklist=ran']
         if not re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+', fields.get('skill_version', '')):
             raise ValueError('skill_version must be x.y.z')
     if kind in ('onespec-goal', 'onespec-delivery') and not _GOAL.fullmatch(fields.get('goal', '')):
@@ -108,14 +119,14 @@ def _validate(kind: str, fields: dict) -> dict[str, int] | None:
     if kind == 'onespec-fix' and 'patch' in fields:
         if not _PATCH_ID.fullmatch(fields['patch']):
             raise ValueError('invalid fix patch ID')
-        expected |= {'patch'}
+        expected |= _CONDITIONAL_KEYS[kind]['a known patch']
     if kind == 'onespec-fix' and 'cause' in fields:
         if fields['cause'] != 'planning':
             raise ValueError('a fix cause can only be planning')
-        expected |= {'cause'}
+        expected |= _CONDITIONAL_KEYS[kind]['a planning defect']
     if kind == 'onespec-finding':
         if fields.get('check') == 'project':
-            expected |= {'rule'}
+            expected |= _CONDITIONAL_KEYS[kind]['check=project']
         elif fields.get('check') == 'planning':
             pass
         elif fields.get('check') not in _CORE_CHECKS:
@@ -124,8 +135,10 @@ def _validate(kind: str, fields: dict) -> dict[str, int] | None:
             raise ValueError('invalid finding severity')
         if not re.fullmatch(r'.+:[1-9][0-9]*', fields.get('location', '')):
             raise ValueError('location must name a file and positive line number')
-    if set(fields) != expected:
-        raise ValueError('missing or extra report keys')
+    mismatches = [f'{label} report keys: {", ".join(sorted(keys))}'
+                  for label, keys in (('missing', expected - fields.keys()), ('extra', fields.keys() - expected)) if keys]
+    if mismatches:
+        raise ValueError('; '.join(mismatches))
     for key in fields.keys() & _COUNTS:
         if key != 'planned_patches' or fields[key] != 'unknown':
             fields[key] = _count(fields[key], key)
@@ -135,7 +148,7 @@ def _validate(kind: str, fields: dict) -> dict[str, int] | None:
         for key in _DIMENSIONS[:3]:
             fields[key] = _count(fields[key], key)
             if not 1 <= fields[key] <= 10:
-                raise ValueError('complexity values outside their defined scales')
+                raise ValueError(f'{key} must be between 1 and 10')
         return {key: fields[key] for key in _DIMENSIONS}
     return None
 
@@ -145,8 +158,11 @@ def _pairs(body: str) -> dict[str, str]:
     position = 0
     while position < len(body):
         match = _PAIR.match(body, position)
-        if match is None or match[1] in fields:
-            raise ValueError('invalid quoting, spacing, escapes or repeated key')
+        if match is None:
+            key = re.match(r'[a-z_]+(?==)', body[position:])
+            raise ValueError(f'invalid report field near {key[0] if key else body[position:position + 32]!r}')
+        if match[1] in fields:
+            raise ValueError(f'repeated report key: {match[1]}')
         fields[match[1]] = re.sub(r'\\(["\\])', lambda escape: escape[1], match[2]) if match[2] is not None else match[3]
         position = match.end()
         if position < len(body):
@@ -154,6 +170,50 @@ def _pairs(body: str) -> dict[str, str]:
             if position == len(body):
                 raise ValueError('trailing report separator')
     return fields
+
+
+def report_help() -> str:
+    lines = ['Report labels and keys:']
+    for kind, required in _REQUIRED.items():
+        lines.append(f'{kind}: {", ".join(sorted(required))}')
+        lines.extend(f'  {condition}: {", ".join(sorted(keys))}'
+                     for condition, keys in _CONDITIONAL_KEYS.get(kind, {}).items())
+    lines.extend((
+        '',
+        ('Supply one label and space-separated key=value pairs. Use double quotes around values '
+         'with spaces, equals signs or quotes. Escape double quotes and backslashes inside quotes.'),
+        (f'Use actual values without angle-bracket placeholders. Build IDs match {BUILD_ID}. '
+         'Goals use G followed by digits, patches use BUILD.NUMBER, '
+         'and skill versions use x.y.z.'),
+        ('Use counts of zero or more. Points are positive. planned_patches may be unknown. '
+         'Complexity values volume, algorithmic and architectural range from 1 to 10.'),
+        (f'Checks: {", ".join(sorted(_CORE_CHECKS))}, project or planning. '
+         'Use high, medium or low for severity and a file:line location.'),
+        f'Delivery results: {", ".join(_RESULTS)}. The only cause is planning.',
+    ))
+    return '\n'.join(lines)
+
+
+def write_report(cwd: Path, archive: Path, line: str, redo: int) -> None:
+    if any(char in line for char in '\r\n\0'):
+        raise ValueError('supply exactly one report line')
+    blocks = parse_blocks(line)
+    if not blocks or blocks[0]['raw'] != line:
+        raise ValueError(f'unknown or malformed report label: {line.partition(" ")[0]!r}')
+    block = blocks[0]
+    if block['warning']:
+        raise ValueError(block['warning'].removesuffix('; raw report retained.'))
+    checkout = main_checkout(cwd)
+    log = build_log_path(checkout, block['build'], redo, archive=archive)
+    log.parent.mkdir(parents=True, exist_ok=True)
+    project = log.parent / 'project.json'
+    try:
+        with project.open('x', encoding='utf-8') as file:
+            file.write(json.dumps(str(checkout)) + '\n')
+    except FileExistsError:
+        if _log_project(project, archive) != checkout:
+            raise ValueError(f'project in {project} does not match the checkout {checkout}')
+    append_log_line(log, f'{line} time={log_timestamp()}')
 
 
 def _legacy(kind: str, body: str, closed: bool) -> tuple[dict, list[str], dict | None]:
@@ -291,10 +351,69 @@ def _messages(agent: str, path: Path, warnings: list[str]) -> Iterator[tuple[dic
                    'timestamp': timestamp, 'source': str(path), 'session_project': session_project or project}, text
 
 
+def _log_project(path: Path, archive: Path) -> Path:
+    try:
+        checkout = json.loads(path.read_text(encoding='utf-8'))
+    except ValueError as error:
+        raise ValueError(f'Cannot read checkout path in {path}: {error}') from error
+    if not isinstance(checkout, str) or not Path(checkout).is_absolute():
+        raise ValueError(f'Invalid checkout path in {path}')
+    project = Path(checkout)
+    if project_log_folder(archive, project) != path.parent:
+        raise ValueError(f'Checkout {project} does not match the log folder in {path}')
+    return project
+
+
+def _log_blocks(archive: Path, known: Iterable[str], warnings: list[str]) -> Iterator[dict]:
+    anchored: dict[Path, Path | None] = {}
+    by_folder: dict[Path, Path] | None = None
+    for path in sorted(archive.absolute().glob('*/*.build.log')):
+        filename = _BUILD_LOG.fullmatch(path.name)
+        if filename is None:
+            continue
+        review_id = None
+        with path.open(encoding='utf-8') as log:
+            for number, text in enumerate(log, 1):
+                if not _LINE.match(text):
+                    continue
+                if path.parent not in anchored:
+                    project_file = path.parent / 'project.json'
+                    if project_file.is_file():
+                        anchored[path.parent] = _log_project(project_file, archive)
+                    else:
+                        if by_folder is None:
+                            roots = {main_checkout(name) for name in map(Path, set(known))
+                                     if name.is_absolute() and name.is_dir()}
+                            by_folder = {project_log_folder(archive, root): root for root in roots}
+                        anchored[path.parent] = by_folder.get(path.parent)
+                project = anchored[path.parent]
+                if project is None:
+                    warn(warnings, f'Cannot identify the checkout for report lines in {path}.')
+                    break
+                raw, _, time = text.rstrip('\n').rpartition(' time=')
+                try:
+                    timestamp = datetime.strptime(time, '%Y-%m-%dT%H:%M').replace(tzinfo=UTC).isoformat()
+                except ValueError:
+                    warn(warnings, f'{path}:{number}: report line has no valid time.')
+                    continue
+                block, = parse_blocks(raw)
+                if block['build'] and block['build'] != filename[1]:
+                    warn(warnings, f'{path}:{number}: report build does not match the filename.')
+                    continue
+                identity = json.dumps([str(path), number, timestamp, raw])
+                key = hashlib.sha256(identity.encode()).hexdigest()
+                if block['kind'] == 'onespec-score':
+                    review_id = None if block['warning'] else key
+                yield {**block, 'id': key, 'agent': 'unknown', 'session': str(path), 'project': str(project),
+                       'model': block['fields'].get('model', 'unknown'), 'timestamp': timestamp,
+                       'source': str(path), 'build_log': True, 'redo': int(filename[2] or 0), 'review_id': review_id}
+
+
 def collect_blocks(segments: list[Segment], *, home: Path | None = None, record: Path | None = None,
                    write: bool = True) -> tuple[list[dict], list[str]]:
     home = Path.home() if home is None else home
-    record = archive_directory(home) / 'blocks.jsonl' if record is None else record
+    archive = archive_directory(home)
+    record = archive / 'blocks.jsonl' if record is None else record
     warnings: list[str] = []
     found = {}
     for agent, path in agent_log_paths(home):
@@ -307,6 +426,12 @@ def collect_blocks(segments: list[Segment], *, home: Path | None = None, record:
                     warn(warnings, f'{path}: {block["warning"]}')
                 if len(found) > _MAX_BLOCKS:
                     raise ValueError('Too many assistant reports to archive in one run; source logs are preserved.')
+    known_projects = [segment.project for segment in segments]
+    known_projects.extend(block['project'] for block in found.values())
+    for block in _log_blocks(archive, known_projects, warnings):
+        found[block['id']] = block
+        if len(found) > _MAX_BLOCKS:
+            raise ValueError('Too many reports to archive in one run; source logs are preserved.')
     archive_warnings: list[str] = []
     try:
         with locked_records(record, archive_warnings, write=write) as records:
@@ -344,7 +469,7 @@ def collect_blocks(segments: list[Segment], *, home: Path | None = None, record:
         for block in validated:
             if block.get('warning'):
                 warn(warnings, f'{block["source"]}: {block["warning"]}')
-            elif block.get('build'):
+            elif block.get('build') and not block.get('build_log'):
                 block = {**block, 'project': projects.resolve(block['project'],
                          block.get('session_project', block['project']), block['build'], warnings)}
             attributed.append(block)
@@ -459,10 +584,14 @@ def join_blocks(report: dict, blocks: list[dict]) -> dict:
     warnings = list(report.get('warnings', []))
     matching = []
     projects: dict[tuple[str, str], tuple[str, bool]] = {}
+    redo = report.get('redo', 0)
     for block in blocks:
         project = block['project']
         build = block.get('build')
-        if build == report['build']:
+        block_redo = block.get('redo', 0)
+        if block_redo != redo and not (redo and not block_redo and block['kind'] in ('onespec-plan', 'onespec-goal')):
+            continue
+        if build == report['build'] and not block.get('build_log'):
             for candidate in (project, block.get('session_project', project)):
                 key = candidate, build
                 if key not in projects:
@@ -492,7 +621,7 @@ def join_blocks(report: dict, blocks: list[dict]) -> dict:
         if block['kind'] not in ('onespec-score', 'onespec-checkpoint'):
             continue
         findings = [entry['fields'] for entry in matching if entry['kind'] == 'onespec-finding'
-                    and (entry.get('session'), entry['timestamp']) == (block.get('session'), block['timestamp'])]
+                    and _same_review(block, entry)]
         fields = block['fields']
         assessment = {'timestamp':block['timestamp'], 'host_model':block['model'], **fields,
                       'findings':[*block['findings'], *findings]}
@@ -504,6 +633,12 @@ def join_blocks(report: dict, blocks: list[dict]) -> dict:
     goals, promised, earned_total = _goal_join(report, matching, start, warnings)
     fix_cost = _fix_join(report, matching, promised, warnings)
     net_delivery = earned_total - fix_cost['points'] if goals['delivery_percent'] is not None else None
-    return {**report, 'complexity': complexity, 'review': None if report.get('redo', 0) else (reviews or None),
+    return {**report, 'complexity': complexity, 'review': reviews or None,
             'goals': goals, 'fix_cost': {**fix_cost, 'net_delivery': net_delivery},
             'defect_impact': _impact_join(reviews), 'warnings': warnings}
+
+
+def _same_review(score: dict, finding: dict) -> bool:
+    if score.get('build_log'):
+        return score['kind'] == 'onespec-score' and score['id'] == finding.get('review_id')
+    return (finding.get('session'), finding['timestamp']) == (score.get('session'), score['timestamp'])

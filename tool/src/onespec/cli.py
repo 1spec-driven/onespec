@@ -52,7 +52,7 @@ from onespec.quota import (
     subscription_values,
 )
 from onespec.redo import redo_annotations, start_redo
-from onespec.report_blocks import collect_blocks, join_blocks
+from onespec.report_blocks import collect_blocks, join_blocks, report_help, write_report
 from onespec.runs import RETIRED_SKILL_NAMES, collect_runs, merge_record
 from onespec.scores import HEADER as SCORE_HEADER
 from onespec.scores import score_rows
@@ -150,6 +150,16 @@ def inspect_command(spec: Path, build: str, *, redo: int = 0) -> None:
         print(f'onespec inspect: {error}', file=sys.stderr)
         raise SystemExit(1)
     print('\n'.join(report))
+
+
+@app.command(name='report', help_format='plaintext', help_epilogue=report_help())
+def report_command(line: str, *, redo: int = 0) -> None:
+    """Validate one Planner report line and append it to the build log."""
+    try:
+        write_report(Path.cwd(), archive_directory(), line, redo)
+    except (OSError, ValueError) as error:
+        print(f'onespec report: {error}', file=sys.stderr)
+        raise SystemExit(1)
 
 
 _HOME = Path.home()

@@ -4,6 +4,7 @@ import re
 import shlex
 from collections.abc import Iterator
 from datetime import UTC, datetime
+from os import SEEK_END
 from pathlib import Path
 
 _KEY = re.compile(r'[A-Za-z_][A-Za-z0-9_.-]*')
@@ -57,8 +58,13 @@ def format_log_record(pairs: tuple[str, ...]) -> str:
 
 def append_log_line(path: Path, record: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open('a', encoding='utf-8', newline='\n') as log:
-        log.write(record + '\n')
+    with path.open('a+b') as log:
+        data = (record + '\n').encode('utf-8')
+        if log.seek(0, SEEK_END):
+            log.seek(-1, SEEK_END)
+            if log.read(1) != b'\n':
+                data = b'\n' + data
+        log.write(data)
 
 
 def log_events(path: Path, event: str) -> Iterator[dict[str, str]]:

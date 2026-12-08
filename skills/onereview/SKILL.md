@@ -148,7 +148,7 @@ In a standalone build review, emit one report with the identified build ID. If n
 identified from the invocation, change spec or commit subjects, keep the findings in the human
 report, state that build attribution is unavailable, and do not invent a keyed score line.
 
-Read the installed OneSpec version (the adjacent `onespec/VERSION` when available) and the
+Read the installed OneSpec version (the `VERSION` beside this skill's `SKILL.md`) and the
 reviewing model from host logs. State `unknown` when either cannot be observed; never guess
 the model from memory or its own claimed identity. A required version that cannot be observed
 cannot form a valid keyed report: state the missing evidence in the human summary. An unknown
@@ -156,61 +156,15 @@ host model can use `model=unknown`. Builder identity belongs to telemetry's host
 is not a field in the report lines.
 
 
-### Canonical telemetry reports
+### Telemetry reports
 
-Prepare reports while reviewing and planning, then print them once in the checkpoint message only,
-inside one fenced `logfmt` block. A standalone review uses its final report message as the checkpoint.
-Do not print metric lines in intermediate commentary or write them into the project.
+From the project, run `onespec report --help` for the report labels and keys. Append each prepared line with
+`onespec report '<line>'`. For a redo review pass `--redo <n>`. Append the review's score first, followed by
+its findings. Keep the checkpoint message in prose and the reports in the build log.
 
-Each report is one canonical logfmt line: a label followed by single-space-separated `key=value`
-pairs. Quote a value containing a space, `=` or `"` with double quotes. Inside quotes, use only
-`\"` and `\\` escapes. Keys are exact; missing or extra keys make a report malformed.
-
-| Label | Required keys | Conditional keys |
-|-------|---------------|------------------|
-| `onespec-plan` | `build`, `volume`, `algorithmic`, `architectural`, `external_systems` | None |
-| `onespec-score` | `build`, `skill`, `skill_version`, `model`, `acceptance`, `blocked_live_steps`, `planned_patches`, `checklist` | `failed_clause` only with acceptance fail; `core_high`, `core_medium`, `core_low`, `project_high`, `project_medium`, `project_low` only when the checklist ran |
-| `onespec-finding` | `build`, `check`, `severity`, `location`, `note` | `rule` only for a project check |
-| `onespec-checkpoint` | `build`, `failed_review_answers` | None |
-| `onespec-goal` | `build`, `goal`, `points` | None |
-| `onespec-delivery` | `build`, `goal`, `earned`, `result`, `note` | None |
-| `onespec-fix` | `build`, `points`, `note` | `patch` only when the defect came from one patch; `cause=planning` only when the plan caused it |
-
-Use a build ID matching `[A-Z]{1,4}[0-9]+`, a `skill_version` matching `x.y.z`, non-negative
-integer counts, complexity scores from 1 to 10, and an external-systems count. `planned_patches`
-may instead be `unknown`. Acceptance is exactly `pass` or `fail`; checklist is `ran` or `skipped`.
-Findings use a core check ID, `project` or `planning`, severity `high`, `medium` or `low`, and a `file:line`
-location; a project finding includes the rule's text, and a planning finding counts toward planning
-impact, never the Builder's. Omit conditional keys when inapplicable.
-Telemetry derives the blocked-step percentage; do not print it as a report key.
-
-A goal ID matches `G[0-9]+`. Goal and fix `points` are positive integers; delivery `earned` is a
-non-negative integer no greater than the goal's promised points once joined. A delivery `result`
-is exactly `verified`, `partial`, `failed` or `unverified`; `verified` earns all the promised
-points, `partial` fewer, and `failed` and `unverified` earn none. A check that could not run or
-printed `unknown` earns nothing. A fix `patch` names the patch the defect came from, `<ID>.<k>`.
-
-Prepare the score and one line per finding at review time, the plan before execution, and the
-checkpoint count only after observing the author's review answers. A revised plan before
-execution prints a new plan line; the latest one before the start line or first patch commit
-wins. Differing plans after execution starts make complexity unknown. Do not invent answers
-or count unanswered questions as passed.
-
-The bare labels are format version 1. A changed format gets a versioned label such as
-`onespec-score/2`; do not improvise keys. Telemetry keeps reading the 0.5.0 fenced reports,
-archives malformed or unsupported reports raw with a warning, and validates archived reports
-again before joining them. Any value containing `<` or `>` is a placeholder and never joins.
-Use placeholders in documentation examples, including these intentionally invalid examples:
-
-```logfmt
-onespec-score build=<ID> skill=oneplan skill_version=<x.y.z> model=<model> acceptance=fail failed_clause="<unobserved clause>" blocked_live_steps=<n> planned_patches=<n> checklist=skipped
-onespec-finding build=<ID> check=<check> severity=<severity> location=<file:line> note="<one-line finding>"
-onespec-plan build=<ID> volume=<n> algorithmic=<n> architectural=<n> external_systems=<n>
-onespec-checkpoint build=<ID> failed_review_answers=<n>
-onespec-goal build=<ID> goal=<G1> points=<n>
-onespec-delivery build=<ID> goal=<G1> earned=<n> result=<verified|partial|failed|unverified> note="<evidence>"
-onespec-fix build=<ID> patch=<ID>.<k> cause=planning points=<n> note="<what was fixed>"
-```
+Write complexity and goal promises before execution. Record the checkpoint count after observing the author's
+review answers. Use observed evidence for the review and leave unsupported assessments out of the log. State any
+missing evidence in the human review. Planning findings count toward planning impact.
 
 
 Prepare `onespec-score` with `skill=onereview`, `checklist=ran`, the separate core/project
@@ -218,9 +172,8 @@ counts, and one `onespec-finding` line per finding. This assessment cannot certi
 that the review did not run: use `acceptance=fail` and name the unobserved acceptance in
 `failed_clause`. Obtain the blocked-live-step count from observed evidence or the build record;
 do not invent it. If required report evidence is unavailable, state the missing evidence in
-the human report instead of fabricating a valid line. Print the lines once in the final
-checkpoint message, with its high-severity findings listed. Remain read-only;
-write no metric or finding into the project.
+the human report instead of fabricating a valid line. For a standalone review, append the assessment
+with `onespec report` and list high-severity findings in the human summary. Keep the project read-only.
 
 ### Produce the report
 

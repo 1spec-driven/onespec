@@ -113,7 +113,7 @@ def _project_settings(cwd: Path) -> dict[str, str]:
     return resolved
 
 
-def _checkout_root(cwd: Path) -> Path:
+def main_checkout(cwd: Path) -> Path:
     cwd = cwd.resolve()
     for directory in (cwd, *cwd.parents):
         marker = directory / '.git'
@@ -134,16 +134,19 @@ def _checkout_root(cwd: Path) -> Path:
     return cwd
 
 
+def project_log_folder(archive: Path, checkout: Path) -> Path:
+    digest = sha256(os.fsencode(checkout)).hexdigest()[:8]
+    return archive.absolute() / f'{checkout.name}-{digest}'
+
+
 def build_log_path(cwd: Path, build: str, redo: int = 0, *, archive: Path | None = None) -> Path:
     if not re.fullmatch(BUILD_ID, build):
         raise ValueError('Supply a build ID such as VT5.')
     if type(redo) is not int or redo < 0:
         raise ValueError('redo must be a non-negative integer.')
-    checkout = _checkout_root(cwd)
-    digest = sha256(os.fsencode(checkout)).hexdigest()[:8]
     directory = archive_directory() if archive is None else archive
     filename = f'{build}.redo{redo}.build.log' if is_redo(redo) else f'{build}.build.log'
-    return directory.absolute() / f'{checkout.name}-{digest}' / filename
+    return project_log_folder(directory, main_checkout(cwd)) / filename
 
 
 def _build_id(spec: Path) -> str:
