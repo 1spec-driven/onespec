@@ -172,6 +172,9 @@ def read_builder(name: str, entry: object, location: Path) -> Builder:
         args = entry.get('args', [])
         if not isinstance(args, list) or any(not isinstance(arg, str) or '\0' in arg for arg in args):
             raise ValueError('args must be an array of strings')
+        for arg in args:
+            if arg.partition('=')[0] in agent.command.permission_flags:
+                raise ValueError(f'args contains {arg!r}; dispatch sets approval and sandbox flags itself')
         env = entry.get('env', {})
         if not isinstance(env, dict) or any(
             not key or key.startswith('-') or '=' in key or '\0' in key or not isinstance(value, str) or '\0' in value
@@ -227,20 +230,17 @@ def validate_system_config() -> tuple[Path, dict[str, BuilderProgram]]:
     try:
         settings = data.get('settings', {})
         validate_settings(settings, location)
-        table = builder_tables(data, location)
-        resolved = {}
-        for name, entry in table.items():
-            resolved[name] = resolve_builder_program(data, name, read_builder(name, entry, location))
+        builders = {name: read_builder(name, entry, location) for name, entry in builder_tables(data, location).items()}
         selected = builder_settings(settings, location).get('builder', 'self')
-        if selected != 'self' and selected not in table:
+        if selected != 'self' and selected not in builders:
             raise ValueError(f'Unknown builder {selected!r}')
-        if 'launcher' in data or table:
+        if 'launcher' in data or builders:
             launcher = data.get('launcher', {})
             template = launcher.get('command') if isinstance(launcher, dict) else None
             if not isinstance(template, str) or not template.strip():
                 raise ValueError('Missing launcher.command')
             launcher_words(template)
-        return location, resolved
+        return location, {name: resolve_builder_program(data, name, builder) for name, builder in builders.items()}
     except ValueError as error:
         raise ValueError(f'Invalid OneSpec config {location}: {error}') from error
 

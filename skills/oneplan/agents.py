@@ -28,6 +28,7 @@ class Command:
     effort_prefix: str = ''
     identify: Callable[[Sequence[str], Path | None], LaunchIdentity] | None = None
     unattended_args: tuple[str, ...] = ()
+    permission_flags: tuple[str, ...] = ()
 
     def build(self, model: str | None, effort: str | None) -> tuple[str, ...]:
         if effort is not None and self.effort_flag is None:
@@ -160,16 +161,21 @@ def _identify_muse(words: Sequence[str], settings_path: Path | None) -> LaunchId
 
 
 AGENTS = {agent.name: agent for agent in (
-    Agent('claude', Command('claude', '--model', '--effort', unattended_args=('--dangerously-skip-permissions',)),
+    Agent('claude', Command('claude', '--model', '--effort', unattended_args=('--dangerously-skip-permissions',),
+                            permission_flags=('--dangerously-skip-permissions', '--permission-mode')),
           sessions=Sessions('.claude/projects', '*.jsonl', _claude_text)),
     Agent('codex', Command('codex', '-m', '-c', 'model_reasoning_effort=',
-                           unattended_args=('--dangerously-bypass-approvals-and-sandbox',)),
+                           unattended_args=('--dangerously-bypass-approvals-and-sandbox',),
+                           permission_flags=('-a', '--ask-for-approval', '-s', '--sandbox',
+                                             '--dangerously-bypass-approvals-and-sandbox')),
           sessions=Sessions('.codex/sessions', 'rollout-*.jsonl', _codex_text,
                             archived_directory='.codex/archived_sessions', compressed_pattern='rollout-*.jsonl.zst',
                             activity_pattern='rollout-*.jsonl*')),
-    Agent('muse', Command('muse', '--model', '--reasoning-effort', identify=_identify_muse, unattended_args=('--yolo',)),
+    Agent('muse', Command('muse', '--model', '--reasoning-effort', identify=_identify_muse, unattended_args=('--yolo',),
+                          permission_flags=('--approval-mode', '--yolo', '--disable-approval', '--disable-sandbox')),
           sessions=Sessions('.local/share/muse/sessions', 'session.jsonl', _muse_text)),
-    Agent('grok', Command('grok', '-m', '--reasoning-effort', unattended_args=('--sandbox', 'off', '--always-approve')),
+    Agent('grok', Command('grok', '-m', '--reasoning-effort', unattended_args=('--sandbox', 'off', '--always-approve'),
+                          permission_flags=('--sandbox', '--always-approve', '--permission-mode')),
           sessions=Sessions('.grok/sessions', 'chat_history.jsonl', _grok_text, activity_pattern='usage.json')),
     Agent('cursor', Command('cursor-agent', '--model')),
     Agent('opencode', sessions=Sessions('.local/share/opencode', 'opencode.db')),
