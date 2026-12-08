@@ -16,6 +16,7 @@ from pathlib import Path
 if __package__:
     from .agents import LAUNCH_RECORDS, LaunchIdentity
     from .authoritems import open_items
+    from .build_log import started_terminals
     from .build_sections import (
         BUILD_ID,
         PATCH_TAG,
@@ -41,6 +42,7 @@ else:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     from agents import LAUNCH_RECORDS, LaunchIdentity
     from authoritems import open_items
+    from build_log import started_terminals
     from build_sections import (
         BUILD_ID,
         PATCH_TAG,
@@ -227,6 +229,7 @@ def launch(spec: Path, *, skill: Path, builder: str | None = None, executor: str
     display = subprocess.list2cmdline(builder_words) if os.name == 'nt' else shlex.join(builder_words)
     print(f'Builder {selected}: {display}', file=sys.stderr, flush=True)
     print(f'permissions: {permissions}', file=sys.stderr, flush=True)
+    _close_previous_terminals(log_path, launcher.get('close'))
     try:
         result = subprocess.run(argv, cwd=cwd, timeout=30, check=False)
     except subprocess.TimeoutExpired as error:
@@ -287,14 +290,37 @@ def close_terminal(name: str, *, config: Path | None = None) -> dict[str, str | 
     template = data.get('launcher', {}).get('close')
     if template is None:
         return {'terminal': name, 'reason': 'Terminal stays open; configure launcher.close.'}
+    return {'terminal': name, 'reason': 'terminal closed', 'exit_code': _run_close(name, template)}
+
+
+def _run_close(name: str, template: str, *, capture_output: bool = False) -> int:
     command = [name if word == '{name}' else word for word in close_words(template)]
     try:
-        result = subprocess.run(command, timeout=30, check=False)
+        result = subprocess.run(command, timeout=30, check=False, capture_output=capture_output, text=True)
     except (OSError, subprocess.TimeoutExpired) as error:
         raise RuntimeError(f'Cannot close terminal {name}: {error}; inspect the terminal before retrying.') from error
     if result.returncode:
-        raise RuntimeError(f'Launcher close exited with status {result.returncode} for {name}; inspect the terminal before retrying.')
-    return {'terminal': name, 'reason': 'terminal closed', 'exit_code': result.returncode}
+        detail = ' '.join((result.stderr or result.stdout or '').split())
+        error = f'Launcher close exited with status {result.returncode} for {name}'
+        raise RuntimeError(f'{error}: {detail}' if detail else f'{error}; inspect the terminal before retrying.')
+    return result.returncode
+
+
+def _close_previous_terminals(log: Path, template: str | None) -> None:
+    try:
+        terminals = started_terminals(log)
+    except (FileNotFoundError, NotADirectoryError):
+        return
+    for name in terminals:
+        if template is None:
+            print(f'WARN {name} left open; configure launcher.close', file=sys.stderr, flush=True)
+            continue
+        try:
+            _run_close(name, template, capture_output=True)
+        except RuntimeError as error:
+            print(f'WARN cannot close {name}: {error}', file=sys.stderr, flush=True)
+        else:
+            print(f'closed {name}', file=sys.stderr, flush=True)
 
 
 def _review_range(cwd: Path, build: str) -> str:

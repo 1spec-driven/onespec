@@ -189,8 +189,10 @@ event=accept message="final acceptance" verdict=pass passed=42 failed=0 skipped=
 A stuck Builder reports to the Planner in chat when watched or with an `event=stuck` line, then stops.
 This makes an unplanned checkpoint: if the author must act, only the Planner writes the author item.
 The Planner reads the Builder log file and new commits when it stops, relaunches when it made progress,
-and raises the issue with the author when it did not. Relaunch as often as progress needs, with no limit;
-an operation's attempt cap still applies across relaunches.
+and raises the issue with the author when it did not. Before starting a replacement, dispatch reads that
+build's log and closes each terminal named by an `event=start` line through `launcher.close`. If the close
+command is missing or fails, dispatch warns and continues. Relaunch as often as progress needs, with no
+limit; an operation's attempt cap still applies across relaunches.
 
 Before performing a capped operation, record its attempt in the Builder log so an early failure still
 counts. Check outside dependencies first as described in Build evidence and capped attempts.
