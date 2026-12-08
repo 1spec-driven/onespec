@@ -96,7 +96,7 @@ are a visible configuration error; do not silently choose one.
 
 The retired `build_logs` setting is an error. Builder logs live in the OneSpec log directory.
 
-Use `builder: <name>` as the invocation override; OneBuild passes it as `dispatch.py --builder <name>`.
+Use `builder: <name>` as the invocation override. OneBuild passes it as `onespec dispatch --builder <name>`.
 
 Read TOML from `$ONESPEC_CONFIG` when set. Otherwise read `onespec/config.toml` under the
 platform's standard user config directory: macOS `~/Library/Application Support`, Linux
@@ -142,17 +142,16 @@ between builds; plans contain no mid-build author actions. Each item asks one ac
 one word; give a second step its own item. Write an open item as `AUTHOR: ` with a trailing space;
 whitespace-only answers remain open.
 
-Use the bundled [open-item gate](authoritems.py) with Python 3.13 or later:
-`python3 <absolute-skill-directory>/authoritems.py <change-spec>`. It lists open actions with source lines and
+Run `onespec gate <change-spec>`. It lists open actions with source lines and
 exits 1; no open items prints nothing and exits 0. An unreadable file or unterminated code fence exits 2 and
 names the source. A failed gate is a visible error, never proof that no items remain. Fenced examples do not count.
 OnePlan runs it before anything else, then reviews and plans even with open items. Present the
 previous build's open completion items and the new plan's grants together at the checkpoint.
 A gate error still stops.
 
-Dispatch uses `python3 <absolute-skill-directory>/authoritems.py <change-spec> --dispatch <ID>`.
+Dispatch uses `onespec gate <change-spec> --dispatch <ID>`.
 It excludes only build `<ID>`'s `**Author actions at completion.**` section, from that heading to
-its next bold section heading or build heading; every other open item blocks dispatch. `dispatch.py`
+its next bold section heading or build heading; every other open item blocks dispatch. `onespec dispatch`
 runs this gate before resolving a Builder. OneBuild runs the same gate before its first patch
 when it builds as `self`; an error or open item stops execution.
 
@@ -207,7 +206,7 @@ and the author writes answers at the checkpoint. No locks or restore logic are n
 
 ### Terminal hand-off
 
-For a dispatched build, use `python3 <absolute-skill-directory>/dispatch.py --wait <terminal> --seconds <n>`.
+For a dispatched build, use `onespec dispatch --wait <terminal> --seconds <n>`.
 The helper accepts 0–3600 seconds and uses optional `launcher.wait`, with `{name}` exactly once as a separate
 argument. It waits for actual terminal completion with a timeout; timeout is not completion. A nonzero wait
 exit or startup failure is a visible error. It terminates and reaps only its own wait process on timeout or
@@ -271,7 +270,7 @@ Skip if this is the first build of the change spec. The previous build may have 
 - For a live step added during review, apply Step 2's outside-repository assumption check
   and record what proved it before requesting authorization.
 - Reflect: if the build seriously drifted from its plan, propose a process change.
-- After the review, run `python3 <absolute-skill-directory>/dispatch.py --close <terminal>`
+- After the review, run `onespec dispatch --close <terminal>`
   for each terminal listed by `onespec inspect`. With no `launcher.close`, name the terminals as
   left open. Report a missing log path from the inspect error. If inspect lists no terminal, say so; never guess a
   terminal name. A failed close is a visible error; report its output and the terminal to
@@ -291,7 +290,7 @@ is not a field in the report lines.
 
 Run the checklist only when the resolved review setting requires it or `/oneplan review`
 was requested. When it runs and system config sets `[review] command`, run
-`python3 <absolute-skill-directory>/dispatch.py --review <spec> <ID>`. The helper finds the
+`onespec dispatch --review <spec> <ID> --skill-dir <absolute-skill-directory>` with this skill's directory. The command finds the
 build's commit range and includes [the maintainability checklist](maintainability.md)
 in its prompt. It prints the reviewer's output, a `warning:` line for each finding it cannot
 count or whose location does not exist, and a final `core=h/m/l project=h/m/l` line it counts
@@ -417,7 +416,7 @@ by name before approval.
   the question.
 - For each acceptance clause, ask who can execute it. A clause only the author can discharge (a write to a personal account, a production change, a physical observation, a paid call, a credential the agent does not hold) goes in an "Author actions at completion" section of the build, beside the patches rather than inside the acceptance prose. Name each action, who does it, and the clause it discharges. Shape it for a human: one reviewable file beats many interactive prompts. With checkpoint commands, an authorization is an authorize question and a verification is a review question; the section lists them.
 - Assign the next sequential build number under the change spec's tag, e.g. `LC1`, at planning time only; backlog items carry no numbers. The number stays with the build.
-- From the project, run `python3 <absolute-skill-directory>/dispatch.py --log-path <ID>`
+- From the project, run `onespec dispatch --log-path <ID>`
   and write the returned path in the build record's `**Builder log.**` section.
 
 Write each author action and its `AUTHOR:` answer marker in the build record. Batch them at the

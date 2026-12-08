@@ -163,7 +163,7 @@ def _record_launch(archive: Path, terminal: str, identity: LaunchIdentity) -> No
             target.write(line + '\n')
     except OSError as error:
         raise RuntimeError(f'The launcher started terminal {terminal}, but recording its {identity.agent.title()} launch in {path} failed. '
-                           f'{error}\nClose it with the bundled dispatch.py --close {terminal}, or restore write '
+                           f'{error}\nClose it with onespec dispatch --close {terminal}, or restore write '
                            f'access and append this JSON line to {path} on a new line.\n{line}') from error
 
 
@@ -447,7 +447,7 @@ def review(spec: Path, build: str, *, config: Path | None = None, cwd: Path | No
     _text(spec)
     checklist = Path(__file__).with_name('maintainability.md') if checklist is None else checklist
     if not checklist.is_file():
-        raise ValueError(f'Cannot find the maintainability checklist {checklist}; use oneplan\'s bundled dispatch.py.')
+        raise ValueError(f'Cannot find the maintainability checklist {checklist}; pass oneplan\'s directory with --skill-dir.')
     commit_range = _review_range(cwd, build)
     prompt = (f'Review build {build} in change spec {spec.resolve()}. Inspect the entire git diff {commit_range}. '
               'Apply the maintainability checklist below and the rules in your instructions. '
@@ -471,8 +471,16 @@ def review(spec: Path, build: str, *, config: Path | None = None, cwd: Path | No
     return '\n'.join([output.rstrip('\n'), *warnings, counts]).lstrip('\n') + '\n'
 
 
-def main() -> None:
-    parser = argparse.ArgumentParser(description='Dispatch a planned onebuild through its configured launcher.')
+def _skill_file(directory: Path | None, roots: tuple[Path, ...], skill: str, filename: str) -> Path:
+    if directory is not None:
+        return directory / filename
+    candidates = [root / skill / filename for root in roots]
+    return next((path for path in candidates if path.is_file()),
+                candidates[0] if candidates else Path(__file__).with_name(filename))
+
+
+def main(argv: tuple[str, ...] | None = None, *, prog: str | None = None, skill_roots: tuple[Path, ...] = ()) -> None:
+    parser = argparse.ArgumentParser(prog=prog, description='Dispatch a planned onebuild through its configured launcher.')
     parser.add_argument('spec', type=Path, nargs='?')
     terminal = parser.add_mutually_exclusive_group()
     terminal.add_argument('--wait', metavar='TERMINAL')
@@ -485,7 +493,8 @@ def main() -> None:
     parser.add_argument('--executor', help=argparse.SUPPRESS)
     parser.add_argument('--config', type=Path)
     parser.add_argument('--name')
-    args = parser.parse_args()
+    parser.add_argument('--skill-dir', type=Path, help='Directory containing the calling onebuild or oneplan skill.')
+    args = parser.parse_args(argv)
     try:
         if args.log_path is not None:
             if args.spec is not None:
@@ -495,7 +504,8 @@ def main() -> None:
         if args.review is not None:
             if args.spec is not None:
                 parser.error('Do not pass a positional change spec with --review.')
-            print(review(Path(args.review[0]), args.review[1], config=args.config), end='')
+            checklist = _skill_file(args.skill_dir, skill_roots, 'oneplan', 'maintainability.md')
+            print(review(Path(args.review[0]), args.review[1], config=args.config, checklist=checklist), end='')
             return
         elif args.close is not None:
             if args.spec is not None:
@@ -509,7 +519,7 @@ def main() -> None:
             if args.spec is None:
                 parser.error('Pass a change spec, --wait TERMINAL or --close TERMINAL.')
             result = launch(args.spec, builder=args.builder, executor=args.executor, config=args.config, name=args.name, redo=args.redo,
-                            skill=Path(__file__).with_name('SKILL.md'))
+                            skill=_skill_file(args.skill_dir, skill_roots, 'onebuild', 'SKILL.md'))
     except (ValueError, RuntimeError, OSError) as error:
         print(f'onebuild: {error}', file=sys.stderr)
         raise SystemExit(1)

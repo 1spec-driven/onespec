@@ -38,7 +38,7 @@ are a visible configuration error; do not silently choose one.
 
 The retired `build_logs` setting is an error. Builder logs live in the OneSpec log directory.
 
-Use `builder: <name>` as the invocation override; OneBuild passes it as `dispatch.py --builder <name>`.
+Use `builder: <name>` as the invocation override. OneBuild passes it as `onespec dispatch --builder <name>`.
 
 Read TOML from `$ONESPEC_CONFIG` when set. Otherwise read `onespec/config.toml` under the
 platform's standard user config directory: macOS `~/Library/Application Support`, Linux
@@ -84,17 +84,16 @@ between builds; plans contain no mid-build author actions. Each item asks one ac
 one word; give a second step its own item. Write an open item as `AUTHOR: ` with a trailing space;
 whitespace-only answers remain open.
 
-Use the bundled [open-item gate](authoritems.py) with Python 3.13 or later:
-`python3 <absolute-skill-directory>/authoritems.py <change-spec>`. It lists open actions with source lines and
+Run `onespec gate <change-spec>`. It lists open actions with source lines and
 exits 1; no open items prints nothing and exits 0. An unreadable file or unterminated code fence exits 2 and
 names the source. A failed gate is a visible error, never proof that no items remain. Fenced examples do not count.
 OnePlan runs it before anything else, then reviews and plans even with open items. Present the
 previous build's open completion items and the new plan's grants together at the checkpoint.
 A gate error still stops.
 
-Dispatch uses `python3 <absolute-skill-directory>/authoritems.py <change-spec> --dispatch <ID>`.
+Dispatch uses `onespec gate <change-spec> --dispatch <ID>`.
 It excludes only build `<ID>`'s `**Author actions at completion.**` section, from that heading to
-its next bold section heading or build heading; every other open item blocks dispatch. `dispatch.py`
+its next bold section heading or build heading; every other open item blocks dispatch. `onespec dispatch`
 runs this gate before resolving a Builder. OneBuild runs the same gate before its first patch
 when it builds as `self`; an error or open item stops execution.
 
@@ -149,7 +148,7 @@ and the author writes answers at the checkpoint. No locks or restore logic are n
 
 ### Terminal hand-off
 
-For a dispatched build, use `python3 <absolute-skill-directory>/dispatch.py --wait <terminal> --seconds <n>`.
+For a dispatched build, use `onespec dispatch --wait <terminal> --seconds <n>`.
 The helper accepts 0–3600 seconds and uses optional `launcher.wait`, with `{name}` exactly once as a separate
 argument. It waits for actual terminal completion with a timeout; timeout is not completion. A nonzero wait
 exit or startup failure is a visible error. It terminates and reaps only its own wait process on timeout or
@@ -188,12 +187,11 @@ for it before a retry. Apply this rule with both author-item and checkpoint-comm
    patch. Commit the approved record and the author's answers as `<TAG><n>: Approve the plan`
    before dispatching or before the first patch; keep an existing committed approval. Preserve existing grants and answer conditions.
 
-   Run the bundled
-   [dispatch helper](dispatch.py) with Python 3.13 or later, passing the change spec path.
-   Resolve its path beside this `SKILL.md`; do not require an installed `onespec` command.
+   Run `onespec dispatch <change-spec> --skill-dir <absolute-skill-directory>` with the directory of this
+   `SKILL.md`. This gives a delegated Builder the path of the calling skill.
    Pass an invocation's `builder: <name>` as `--builder <name>` (including `self`), and
    otherwise let the helper resolve project and system settings. For example:
-   `python3 "<absolute skill directory>/dispatch.py" "<spec path>" --builder muse`.
+   `onespec dispatch "<spec path>" --skill-dir "<absolute skill directory>" --builder muse`.
    Unknown builder or missing launcher is a visible error and starts nothing. Report any
    helper error and stop; never fall back to self after a failed dispatch.
 

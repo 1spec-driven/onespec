@@ -12,6 +12,7 @@ import cyclopts
 
 from onespec import build as _build
 from onespec.agents import get_sessions
+from onespec.authoritems import main as author_gate_main
 from onespec.build import (
     assemble_claude_plugin,
     built_skills_differ,
@@ -37,6 +38,7 @@ from onespec.compare import (
 from onespec.config import project_aliases, validate_system_config
 from onespec.costs import build_cost, load_prices, prices_digest, stale_price_notices
 from onespec.dispatch import build_log_path
+from onespec.dispatch import main as dispatch_main
 from onespec.inspection import inspect_build
 from onespec.launch import launch_hc
 from onespec.ledger import is_completed_report, read_ledger
@@ -75,6 +77,26 @@ class _BuildReports:
 
 
 app = cyclopts.App(name="onespec", help="OneSpec toolkit.")
+
+gate = cyclopts.App(name="gate", help="List unanswered author items in a change spec.",
+                    help_flags=[], version_flags=[], end_of_options_delimiter="")
+app.command(gate)
+
+
+@gate.default
+def gate_command(*argv: Annotated[str, cyclopts.Parameter(allow_leading_hyphen=True)]) -> None:
+    author_gate_main(argv, prog="onespec gate")
+
+
+dispatch = cyclopts.App(name="dispatch", help="Dispatch a Builder or run a launcher or reviewer command.",
+                        help_flags=[], version_flags=[], end_of_options_delimiter="")
+app.command(dispatch)
+
+
+@dispatch.default
+def dispatch_command(*argv: Annotated[str, cyclopts.Parameter(allow_leading_hyphen=True)]) -> None:
+    roots = (Path.cwd() / ".agents/skills", Path.home() / ".agents/skills", _build._skills_source_dir().parent / "impl/skills")
+    dispatch_main(argv, prog="onespec dispatch", skill_roots=roots)
 
 
 def _require_telemetry(**_arguments: object) -> None:

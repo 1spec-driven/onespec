@@ -18,10 +18,6 @@ from markdown_it import MarkdownIt
 
 _SHARED_LINK = re.compile(r"\]\(\.\./_shared/([^)\s]+)\)")
 _RELATIVE_LINK = re.compile(r"\]\((?![a-z]+:|#)([^)\s]+)\)")
-_SKILL_HELPERS = {
-    "onebuild": ("config.py", "dispatch.py", "agents.py", "authoritems.py", "build_sections.py", "build_log.py"),
-    "oneplan": ("config.py", "dispatch.py", "agents.py", "authoritems.py", "build_sections.py", "build_log.py"),
-}
 _VERSION = re.compile(r"\d+\.\d+\.\d+\n")
 _FRONTMATTER = re.compile(r"\A---[ \t]*\n(.*?)^---[ \t]*(?:\n|$)", re.MULTILINE | re.DOTALL)
 _INSTALL_DOCS = {"README.md", "docs/user.md"}
@@ -106,8 +102,6 @@ def load_skill(name: str, skills_dir: Path | None = None) -> Skill:
         if rel == "SKILL.md":
             continue
         extra[rel] = path.read_text(encoding="utf-8")
-    for filename in _SKILL_HELPERS.get(name, ()):
-        extra[filename] = Path(__file__).with_name(filename).read_text(encoding="utf-8")
     content = _resolve_shared_links(name, base, content, extra)
     return Skill(name=name, content=content, files=extra)
 

@@ -49,18 +49,16 @@ A local-path install does not update. After `onespec build`, re-run `skills add`
 npx -y skills@1.7.1 add ../../impl -g -a claude-code codex --skill '*' -y
 ```
 
-## Checkpoint helpers
+## Checkpoint commands
 
-The build bundles standard-library `authoritems.py` and `config.py` into `oneplan` and `onebuild`;
-`onebuild` also carries `dispatch.py`. `_SKILL_HELPERS` in `build.py` is the single manifest.
-`python3 -I -S <installed-skill>/authoritems.py <spec>` lists open `AUTHOR:` actions and exits 1,
+`onespec gate <spec>` lists open `AUTHOR:` actions and exits 1,
 prints nothing and exits 0 when none remain, and exits 2 on a source error. Author answers live in
 the change spec at the checkpoint. OnePlan reviews and plans even with open items, presenting them with
-the new plan's grants. `authoritems.py <spec> --dispatch <ID>` exempts only that build's completion section;
+the new plan's grants. `onespec gate <spec> --dispatch <ID>` exempts only that build's completion section;
 dispatch runs it before resolving a Builder, including `self`. Errors stop both workflows.
 The Planner commits a new plan; OneBuild commits approval and answers before dispatch or execution.
 Projects with checkpoint commands keep them unchanged.
-`dispatch.py --wait <terminal> --seconds <n>` uses optional `[launcher] wait` with `{name}` once
+`onespec dispatch --wait <terminal> --seconds <n>` uses optional `[launcher] wait` with `{name}` once
 as a separate argument and a maximum of 3600 seconds. Without it the Planner is not watching.
 
 ## Local telemetry

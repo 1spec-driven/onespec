@@ -67,11 +67,11 @@ def open_items(path: Path, *, dispatch: str | None = None) -> Iterator[tuple[int
         raise ValueError(f'{path}: {message}' if not message.startswith(f'{path}:') else message) from error
 
 
-def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__)
+def main(argv: tuple[str, ...] | None = None, *, prog: str | None = None) -> None:
+    parser = argparse.ArgumentParser(prog=prog, description=__doc__)
     parser.add_argument('spec', type=Path)
     parser.add_argument('--dispatch', metavar='ID', help='Exclude this build’s completion actions.')
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     found = False
     try:
         for number, action in open_items(args.spec, dispatch=args.dispatch):
