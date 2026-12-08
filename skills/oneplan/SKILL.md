@@ -142,52 +142,40 @@ between builds; plans contain no mid-build author actions. Each item asks one ac
 one word; give a second step its own item. Write an open item as `AUTHOR: ` with a trailing space;
 whitespace-only answers remain open.
 
+The Planner leaves the new build record uncommitted with `Status: planned, awaiting author checkpoint`.
+Revise an early replan in place.
+
+## Author gate
+
 Run `onespec gate <change-spec>`. It lists open actions with source lines and
 exits 1; no open items prints nothing and exits 0. An unreadable file or unterminated code fence exits 2 and
 names the source. A failed gate is a visible error, never proof that no items remain. Fenced examples do not count.
-OnePlan runs it before anything else, then reviews and plans even with open items. Present the
+OnePlan runs it at the start of review, then reviews and plans even with open items. Present the
 previous build's open completion items and the new plan's grants together at the checkpoint.
 A gate error still stops.
 
-Dispatch uses `onespec gate <change-spec> --dispatch <ID>`.
-It excludes only build `<ID>`'s `**Author actions at completion.**` section, from that heading to
-its next bold section heading or build heading; every other open item blocks dispatch. `onespec dispatch`
-runs this gate before resolving a Builder. OneBuild runs the same gate before its first patch
-when it builds as `self`; an error or open item stops execution.
+## Plan approval
 
-### Plan approval
-
-The Planner leaves the new build record uncommitted with `Status: planned, awaiting author checkpoint`.
-Revise an early replan in place. The author approves the plan at the checkpoint or by invoking
+The author approves the plan at the checkpoint or by invoking
 `/onebuild` on the named plan. At approval, the Planner or the agent running OneBuild sets
 `Status: planned, approved <date>` and commits the build record and the author's answers together as
 `<TAG><n>: Approve the plan` before dispatch or the first patch.
 When that approval is already committed, preserve it without an empty commit. Preserve an already-approved build's grants and answer conditions.
 
-### Builder log file and relaunching
+## Relaunching a Builder
 
-The Builder runs `onespec log write <ID> [--redo <n>] key=value…` from the project for each verification,
-dependency check, attempt, blockage, resumption, acceptance and hand-off. Pass a value with spaces as one
-shell argument. The command creates the log folder, orders fields and stamps `time`. Use eight hex digits for
-commit and tree SHAs. The build record's `**Builder log.**` section holds the log path the Planner chose.
-Keep command output, Python and uv versions, host, platform and the script hash in the evidence file named
-by the log record. Keep the acceptance command, head, tree, verdict, counts and evidence path in the log.
-
-A stuck Builder reports to the Planner in chat when watched or with an `event=stuck` line, then stops.
-This makes an unplanned checkpoint: if the author must act, only the Planner writes the author item.
+When a Builder gets stuck and only the author can act, the Planner writes the author item for the
+unplanned checkpoint.
 The Planner reads the Builder log file and new commits when it stops, relaunches when it made progress,
 and raises the issue with the author when it did not. Before starting a replacement, dispatch reads that
 build's log and closes each terminal named by an `event=start` line through `launcher.close`. If the close
 command is missing or fails, dispatch warns and continues. Relaunch as often as progress needs, with no
 limit; an operation's attempt cap still applies across relaunches.
 
-Before performing a capped operation, record its attempt in the Builder log so an early failure still
-counts. Check outside dependencies first as described in Build evidence and capped attempts.
+The Planner records plan and review reports around the build, the Builder commits and records execution,
+and the author writes answers at the checkpoint.
 
-One writer at a time: the Planner writes the plan and review, the Builder commits and writes its log file,
-and the author writes answers at the checkpoint. No locks or restore logic are needed.
-
-### Terminal hand-off
+## Terminal hand-off
 
 For a dispatched build, use `onespec dispatch --wait <terminal> --seconds <n>`.
 The helper accepts 0–3600 seconds and uses optional `launcher.wait`, with `{name}` exactly once as a separate
@@ -200,17 +188,17 @@ start a bounded wait and report its duration; on a limit, re-arm while the Build
 facility or without `launcher.wait`, say "I am not watching" and report the terminal name. Do not claim a
 watch started when it did not. Do not watch the author's answers. Review the delivered build at the next OnePlan.
 
-
-## Build evidence and capped attempts
+## Review evidence
 
 Plan a clause that observes the reviewing OnePlan's own report lines as the next review's
-evidence, outside this build's acceptance. Observe it after the checkpoint that emits those
-lines.
+evidence, outside this build's acceptance. Observe it after the Planner writes those lines to the build log.
 
 Acceptance evidence remains valid when every later commit changes only files the acceptance command does not read:
 the build record, other change specs and docs, or a release's version. Pin the original evidence head and tree,
 and inspect every later diff before reusing that evidence; record which commits qualify and the files they change.
 Any other change requires re-verification.
+
+## Live checks and capped attempts
 
 A live check records the output line of the command its acceptance clause names, not a count made beside it.
 Quote the checked output in the evidence so the result can be compared to the clause.
@@ -219,7 +207,6 @@ Before a capped operation, check its outside dependencies and record the observe
 If a dependency check fails, stop before starting the operation; spend no attempt.
 Count an attempt when the operation starts, including an operation that fails, and account
 for it before a retry. Apply this rule with both author-item and checkpoint-command grants.
-
 
 
 ## Checkpoint commands
@@ -236,7 +223,7 @@ An authorization names the action, its scope, and a cap on attempts, for example
 
 ## Step 1: Review the previous build
 
-Before anything else, run the open-item gate on this change spec. If any author items are open,
+Run the open-item gate on this change spec. If any author items are open,
 list them and continue reviewing and planning; present them at the checkpoint with the new plan's grants.
 On a gate error, report it and stop.
 

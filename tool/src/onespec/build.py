@@ -63,16 +63,38 @@ _GUIDE_DIAGRAMS = (
 )
 
 
+def _include_section(path: Path, text: str, section: str) -> str:
+    headings = []
+    tokens = MarkdownIt('commonmark').parse(text)
+    for index, token in enumerate(tokens):
+        if token.type == 'heading_open' and token.level == 0 and token.map is not None:
+            title = ''.join(child.content for child in tokens[index + 1].children or ()
+                            if child.type in ('text', 'code_inline', 'image'))
+            slug = '-'.join(re.sub(r'[^\w\s-]', '', title.casefold()).split())
+            headings.append((token.map[0], token.tag, slug))
+    matches = [index for index, (_, _, name) in enumerate(headings) if name == section]
+    if not matches:
+        raise ValueError(f'Unknown section {section!r} in {path}')
+    if len(matches) > 1:
+        raise ValueError(f'Ambiguous section {section!r} in {path}')
+    index = matches[0]
+    start, level, _ = headings[index]
+    end = next((line for line, tag, _ in headings[index + 1:] if tag <= level), None)
+    return ''.join(text.splitlines(keepends=True)[start:end]).rstrip('\n')
+
+
 def resolve_includes(text: str, base_dir: Path) -> str:
-    """Replace <!-- include: path --> directives with the contents of the referenced file."""
+    """Expand include directives for a Markdown file or one of its heading sections."""
     pattern = re.compile(r"<!-- include: ([^\s>]+) -->")
 
     def replacer(match: re.Match) -> str:
-        include_path = base_dir / match.group(1)
+        relative, marker, section = match.group(1).partition('#')
+        include_path = base_dir / relative
         try:
-            return include_path.read_text(encoding="utf-8")
+            content = include_path.read_text(encoding="utf-8")
         except FileNotFoundError:
             raise FileNotFoundError(f"Include file not found: {include_path}")
+        return _include_section(include_path, content, section) if marker else content
 
     return pattern.sub(replacer, text)
 

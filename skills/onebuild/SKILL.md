@@ -24,73 +24,7 @@ When the task supplies `terminal: <name>`, write the first Builder log line with
 `onespec log write <ID> event=start terminal=<name>` and include `--redo <n>` for a redo.
 This records the terminal for the reviewing OnePlan to close.
 
-## OneSpec settings
-
-Resolve each key independently: invocation > project agent instructions > system config > default.
-Read a `## OneSpec settings` section in the project's `AGENTS.md` or `CLAUDE.md`, one key per
-line, for example `- review: always` and `- builder: muse`. Conflicting project declarations
-are a visible configuration error; do not silently choose one.
-
-- `review: always | on-demand | never`, default `on-demand`: run the maintainability checklist
-  on every review, only when requested, or never by default. An explicit `/oneplan review`
-  forces it once regardless of the other settings.
-- `builder: self | <builder-table name>`, default `self`: select who executes `onebuild`.
-  OnePlan reads settings but does not dispatch a Builder.
-
-The retired `build_logs` setting is an error. Builder logs live in the OneSpec log directory.
-
-Use `builder: <name>` as the invocation override. OneBuild passes it as `onespec dispatch --builder <name>`.
-
-Read TOML from `$ONESPEC_CONFIG` when set. Otherwise read `onespec/config.toml` under the
-platform's standard user config directory: macOS `~/Library/Application Support`, Linux
-`$XDG_CONFIG_HOME` or `~/.config`, Windows `%APPDATA%`. Settings live in `[settings]`;
-`[builders.<name>]` names an `agent` (`claude`, `codex`, `muse`, `grok` or `cursor`). Omit
-`model` or `effort` to use the agent's defaults. Cursor requires a model when setting effort.
-Use an `args` array for additional arguments and an `env` table for Builder environment variables.
-The Builder's `command` field is retired. `[launcher]` still supplies its `command` template.
-Dispatch starts Claude, Codex, Grok and Muse without approval prompts or an agent sandbox.
-It reports `permissions: unrestricted (no prompts, no sandbox)` for those Builders. Cursor
-runs with its own permissions. Existing Codex Builder tables may keep `permissions = "codex"`
-for compatibility. Dispatch uses the same arguments for Codex with or without that setting.
-Optional `[review] command` selects one fixed reviewer agent for maintainability checks, as a
-template with `{prompt}` once as a separate argument, for example
-`claude -p --model claude-sonnet-5-5 {prompt}`. It runs as that agent normally runs, with its own
-instructions, skills and permissions. The retired `model` setting is a visible error naming
-`command`. Setup and dispatch validate the template before starting work. The reviewer has a
-30-minute timeout and a 1 MiB output limit; a failed command is a visible error.
-Optional `[launcher] wait` observes a dispatched terminal using `{name}` once as a separate argument.
-Optional `[launcher] close` closes it after review, also using `{name}` once as a separate argument.
-Optional `[launcher] which` checks Builder programs in the launcher's environment, with `{program}`
-once as a separate argument (for example `hc exec which {program}`). Setup and dispatch report
-that environment; a failed or empty lookup stops before starting a Builder. Without it, they
-check the current `PATH` and report that fallback.
-Templates name a program first and run without a shell. Invalid templates fail before any command starts.
-A missing default file supplies defaults. An explicitly selected missing file, unreadable or
-invalid TOML, an unsupported review value or a malformed selected Builder is a visible error.
-Read and validate the needed configuration before starting any Builder.
-
-
-## Author checkpoint
-
-Projects whose agent instructions declare an authorize or review checkpoint command keep using those commands
-unchanged until explicitly migrated. The accept command asks nothing. Every other project uses author items
-in the change spec; there is no separate status log.
-
-Only the Planner writes author items. Each action is followed by a line starting `AUTHOR:` after indentation
-and an optional list marker. Nothing after the colon means open; any text means answered. Accept synonyms
-and misspellings in free-text answers; ask when the intent is unclear. The Planner writes `AUTHOR:observed <evidence>` when it has observed an item's effect (an installed version,
-a tag or a file); approvals and grants stay the author's. Preserve
-existing grants, their scope, attempt caps and answer conditions. Author actions are batched at the checkpoint
-between builds; plans contain no mid-build author actions. Each item asks one action answerable in
-one word; give a second step its own item. Write an open item as `AUTHOR: ` with a trailing space;
-whitespace-only answers remain open.
-
-Run `onespec gate <change-spec>`. It lists open actions with source lines and
-exits 1; no open items prints nothing and exits 0. An unreadable file or unterminated code fence exits 2 and
-names the source. A failed gate is a visible error, never proof that no items remain. Fenced examples do not count.
-OnePlan runs it before anything else, then reviews and plans even with open items. Present the
-previous build's open completion items and the new plan's grants together at the checkpoint.
-A gate error still stops.
+## Dispatch gate
 
 Dispatch uses `onespec gate <change-spec> --dispatch <ID>`.
 It excludes only build `<ID>`'s `**Author actions at completion.**` section, from that heading to
@@ -98,16 +32,15 @@ its next bold section heading or build heading; every other open item blocks dis
 runs this gate before resolving a Builder. OneBuild runs the same gate before its first patch
 when it builds as `self`; an error or open item stops execution.
 
-### Plan approval
+## Plan approval
 
-The Planner leaves the new build record uncommitted with `Status: planned, awaiting author checkpoint`.
-Revise an early replan in place. The author approves the plan at the checkpoint or by invoking
+The author approves the plan at the checkpoint or by invoking
 `/onebuild` on the named plan. At approval, the Planner or the agent running OneBuild sets
 `Status: planned, approved <date>` and commits the build record and the author's answers together as
 `<TAG><n>: Approve the plan` before dispatch or the first patch.
 When that approval is already committed, preserve it without an empty commit. Preserve an already-approved build's grants and answer conditions.
 
-### Builder log file and relaunching
+## Builder log
 
 The Builder runs `onespec log write <ID> [--redo <n>] key=value…` from the project for each verification,
 dependency check, attempt, blockage, resumption, acceptance and hand-off. Pass a value with spaces as one
@@ -117,20 +50,10 @@ Keep command output, Python and uv versions, host, platform and the script hash 
 by the log record. Keep the acceptance command, head, tree, verdict, counts and evidence path in the log.
 
 A stuck Builder reports to the Planner in chat when watched or with an `event=stuck` line, then stops.
-This makes an unplanned checkpoint: if the author must act, only the Planner writes the author item.
-The Planner reads the Builder log file and new commits when it stops, relaunches when it made progress,
-and raises the issue with the author when it did not. Before starting a replacement, dispatch reads that
-build's log and closes each terminal named by an `event=start` line through `launcher.close`. If the close
-command is missing or fails, dispatch warns and continues. Relaunch as often as progress needs, with no
-limit; an operation's attempt cap still applies across relaunches.
-
 Before performing a capped operation, record its attempt in the Builder log so an early failure still
-counts. Check outside dependencies first as described in Build evidence and capped attempts.
+counts. Check outside dependencies first as described in Live checks and capped attempts.
 
-One writer at a time: the Planner writes the plan and review, the Builder commits and writes its log file,
-and the author writes answers at the checkpoint. No locks or restore logic are needed.
-
-### Terminal hand-off
+## Terminal hand-off
 
 For a dispatched build, use `onespec dispatch --wait <terminal> --seconds <n>`.
 The helper accepts 0–3600 seconds and uses optional `launcher.wait`, with `{name}` exactly once as a separate
@@ -143,17 +66,7 @@ start a bounded wait and report its duration; on a limit, re-arm while the Build
 facility or without `launcher.wait`, say "I am not watching" and report the terminal name. Do not claim a
 watch started when it did not. Do not watch the author's answers. Review the delivered build at the next OnePlan.
 
-
-## Build evidence and capped attempts
-
-Plan a clause that observes the reviewing OnePlan's own report lines as the next review's
-evidence, outside this build's acceptance. Observe it after the checkpoint that emits those
-lines.
-
-Acceptance evidence remains valid when every later commit changes only files the acceptance command does not read:
-the build record, other change specs and docs, or a release's version. Pin the original evidence head and tree,
-and inspect every later diff before reusing that evidence; record which commits qualify and the files they change.
-Any other change requires re-verification.
+## Live checks and capped attempts
 
 A live check records the output line of the command its acceptance clause names, not a count made beside it.
 Quote the checked output in the evidence so the result can be compared to the clause.
@@ -164,12 +77,7 @@ Count an attempt when the operation starts, including an operation that fails, a
 for it before a retry. Apply this rule with both author-item and checkpoint-command grants.
 
 
-
-0. **Resolve and dispatch** before implementing any patch. Resolve the selected Builder using
-   OneSpec settings without starting it. Before dispatching or executing, this invocation approves
-   a build still awaiting its checkpoint: set `Status: planned, approved <date>` before the first
-   patch. Commit the approved record and the author's answers as `<TAG><n>: Approve the plan`
-   before dispatching or before the first patch; keep an existing committed approval. Preserve existing grants and answer conditions.
+0. **Resolve and dispatch** before implementing any patch. Apply Plan approval before dispatch or self execution.
 
    Run `onespec dispatch <change-spec> --skill-dir <absolute-skill-directory>` with the directory of this
    `SKILL.md`. This gives a delegated Builder the path of the calling skill.
@@ -215,66 +123,6 @@ for it before a retry. Apply this rule with both author-item and checkpoint-comm
 
 Never batch multiple patches into one commit, and never let a patch span commits.
 
-## Change spec record
-
-A change spec is arranged in this order, and a new section goes where it belongs, not at the end:
-
-1. Goal and design — what the change is and how it works.
-2. Facts — what was verified, with dates.
-3. `Builds` — one record per build, in order: executed builds, then the one planned build.
-4. `Backlog` — always last.
-
-An implementation line (for example, `--- Implemented / Next ---`) splits current state from planned deltas:
-
-1. Text above the line is historical and may be inconsistent with later changes. This doesn't need fixing: the later version, and ultimately, code, wins.
-2. Below the line, milestones are delta-only; they do not restate full behavior.
-
-When reviewing a change spec:
-
-1. Keep one canonical statement per behavior/default; later sections should reference it.
-2. If duplicated rules disagree, flag drift; for current-state checks, code wins.
-
-### Builds and numbers
-
-The spec grows one build at a time. A build is numbered `<TAG><n>` when it is planned, never earlier, so only executed builds and the one planned build carry numbers. The backlog is a flat, unordered list of one-line items. Backlog items carry no build numbers. They have no acceptance checks, patches or ordering; anything beyond a one-line item is planned only when it becomes the next build. Outside a planning turn, add open questions and backlog items, never draft future builds.
-
-Each build record begins with a `Status:` line:
-
-- `Status: planned, awaiting author checkpoint` — keep the proposed record uncommitted and revise it in place
-- `Status: planned, approved <date>` — the Planner or OneBuild commits the record with the author's answers at approval, before dispatch or execution
-- `Status: executed, pending author verification` — every patch is committed, but acceptance has a clause only the author can discharge
-- `Status: implemented <date> (commits <TAG><n>.*)`
-
-Each build record contains these parts in order:
-
-1. `Status:`
-2. Improvement
-3. Acceptance
-4. Author actions at completion
-5. Patches
-6. Builder log — only the path to the Builder log file outside the checkout. The file itself
-   holds the logfmt lines.
-7. Review
-
-Goal tracking applies only to a change spec whose goals carry points. A spec without goals, or
-whose goals have no points, is planned and reviewed as before: no goal tags, no goal, delivery or
-fix lines, and no report of work tied to no goal. A goal without points is not tracked.
-
-At the start of a spec the author gives each goal points for its importance relative to the other
-goals, generously, around 100 each, written `(G<n>=<points>)` after the goal ID. Each backlog item
-adds points to the goal it serves, written `(G<n>+<points>)`; an item serving two goals carries
-both in one tag, `(G1+3,G2+2)`. The author assigns item points; the Planner may propose them,
-flagged as proposed. When a goal falls behind its intended balance, the author gives it dated
-adjustment points with a reason; a goal's progress is its delivered item points over its item
-points, and overall progress weights each goal's progress by its item points plus its adjustment
-points, so adjustment points need no delivery of their own. An item or patch without a tag is
-work tied to no goal. A backlog item an agent proposed is marked `(agent-proposed)`.
-
-A patch is one coherent, verified change; inside a build it lands as exactly one commit named `<TAG><n>.<k>`, the same string as its commit subject. A plan breaks an item's points onto the patches that deliver them: each patch line carries its tag after its ID, `GT1.3 (G1+20,G2+30): <title>`, the tag stays in its commit subject, and the build's promise is the sum of its patch tags. Patch numbers restart at 1 for each build.
-
-A finished change spec is a record of what was built, not a plan: plan from this layout, never from a finished spec. Retiring a change spec keeps its `Status:` lines.
-
-
 ## Closing the build
 
 These steps complete the build. Patches committed with this section unfinished
@@ -287,7 +135,7 @@ is a build not delivered.
    runs only when the plan names it. No step re-runs a check that already ran on the same code.
 7. **Record final acceptance through `onespec log write`.** Record command, head, tree, verdict, counts
    and evidence path, together with the per-check outcomes.
-   quoted command output belongs in the evidence file the line names, not in the log itself. Keep
+   Place quoted command output in the evidence file the line names. Keep
    environment details and the script hash in the evidence file it names. Raw evidence stays
    outside the repository, and the final acceptance does not repeat a live check a patch already
    recorded on code unchanged since.
