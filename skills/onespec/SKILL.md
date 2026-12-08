@@ -3,6 +3,12 @@ name: onespec
 description: "First-time onboarding to a project's specs. Map out what specs exist, what they cover, and where the gaps are."
 ---
 
+Before any other step, run `onespec --version` and compare its major and minor numbers with the adjacent
+`VERSION` file. If the command is missing or fails, or those numbers differ, stop and name `onespec --version`
+and the install command `uv tool install "git+https://github.com/1spec-driven/onespec@v<version>#subdirectory=tool"`,
+using the full version from `VERSION`.
+
+
 # OneSpec Onboard
 
 You are onboarding to a project that uses (or should use) OneSpec. Your job is to discover the spec landscape, understand its structure, and produce a clear map of what exists and what's missing.

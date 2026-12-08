@@ -19,6 +19,12 @@ The [user guide](docs/user.md) explains the concepts and the build loop.
 
 ## Install the skills
 
+Install the matching OneSpec command with uv.
+
+```sh
+uv tool install "git+https://github.com/1spec-driven/onespec@v0.8.0#subdirectory=tool"
+```
+
 This repository is a standard skill directory: `skills/<name>/SKILL.md`.
 
 ```sh

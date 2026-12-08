@@ -1,0 +1,22 @@
+[project]
+name = "onespec"
+version = "0.8.0"
+description = "Build the published OneSpec skills and Claude Code plugin marketplace"
+readme = "README.md"
+requires-python = ">=3.13"
+dependencies = ["cyclopts>=3", "filelock==3.20.0", "markdown-it-py>=4"]
+
+[project.optional-dependencies]
+telemetry = ["agentsview==0.47.0", "zstandard==0.25.0"]
+
+[project.scripts]
+onespec = "onespec.cli:app"
+
+[build-system]
+requires = ["uv_build>=0.10.11,<0.12.0"]
+build-backend = "uv_build"
+
+[tool.ruff.lint]
+extend-select = ["PLC0415", "ANN"]
+# Type checks here validate config, JSON files and other tools' output; every edge reports ValueError.
+ignore = ["TRY004"]

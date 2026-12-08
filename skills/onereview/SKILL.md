@@ -3,6 +3,12 @@ name: onereview
 description: "Ongoing spec coverage check. Find new gaps, suggest (spec) annotations, and flag implementation without spec. Run after code changes to keep specs and code in sync."
 ---
 
+Before any other step, run `onespec --version` and compare its major and minor numbers with the adjacent
+`VERSION` file. If the command is missing or fails, or those numbers differ, stop and name `onespec --version`
+and the install command `uv tool install "git+https://github.com/1spec-driven/onespec@v<version>#subdirectory=tool"`,
+using the full version from `VERSION`.
+
+
 # OneSpec Review
 
 You are performing an ongoing OneSpec review. Your job is to check the current state of spec coverage — find gaps, suggest annotations, and flag implementation that has drifted from specs. This assumes the project already has specs; for first-time onboarding use `onespec` instead.

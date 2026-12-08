@@ -3,6 +3,12 @@ name: oneplan
 description: Run one planning turn — review the previous build, plan the next build and its atomic patches, and present both for author approval in one turn.
 ---
 
+Before any other step, run `onespec --version` and compare its major and minor numbers with the adjacent
+`VERSION` file. If the command is missing or fails, or those numbers differ, stop and name `onespec --version`
+and the install command `uv tool install "git+https://github.com/1spec-driven/onespec@v<version>#subdirectory=tool"`,
+using the full version from `VERSION`.
+
+
 # Build
 
 Builds are steps in the implementation of a change spec. Builds work well together with OneSpec skills but don't require them.
@@ -118,8 +124,7 @@ check the current `PATH` and report that fallback.
 Templates name a program first and run without a shell. Invalid templates fail before any command starts.
 A missing default file supplies defaults. An explicitly selected missing file, unreadable or
 invalid TOML, an unsupported review value or a malformed selected Builder is a visible error.
-Read and validate the needed configuration before starting any Builder. The skills run on
-hosts without the `onespec` command, so do not require that command to read these settings.
+Read and validate the needed configuration before starting any Builder.
 
 
 ## Author checkpoint

@@ -3,6 +3,12 @@ name: onewrap
 description: "Close a change spec: review coverage of everything it changed, fold its durable content into the parent spec, and retire it."
 ---
 
+Before any other step, run `onespec --version` and compare its major and minor numbers with the adjacent
+`VERSION` file. If the command is missing or fails, or those numbers differ, stop and name `onespec --version`
+and the install command `uv tool install "git+https://github.com/1spec-driven/onespec@v<version>#subdirectory=tool"`,
+using the full version from `VERSION`.
+
+
 # OneSpec Wrap
 
 You are closing a change spec whose builds are executed and whose backlog the author is done with. Your job is to make sure nothing the change left uncovered is folded into the durable spec, then fold what is durable and retire the change spec.

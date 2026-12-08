@@ -21,7 +21,10 @@ repository.
 
 ## Install
 
+Install the matching OneSpec command with uv, then install the skills.
+
 ```sh
+uv tool install "git+https://github.com/1spec-driven/onespec@v0.8.0#subdirectory=tool"
 npx skills add 1spec-driven/onespec
 ```
 
