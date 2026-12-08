@@ -16,7 +16,7 @@ class LaunchIdentity:
     effort: str
 
     def log_line(self, launch_id: str) -> str:
-        return json.dumps({'terminal': launch_id, 'host': self.agent, 'model': self.model,
+        return json.dumps({'terminal': launch_id, 'agent': self.agent, 'model': self.model,
                            'effort': self.effort, 'started_at': datetime.now(UTC).isoformat()})
 
 
