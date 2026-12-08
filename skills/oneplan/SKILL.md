@@ -255,10 +255,10 @@ On a gate error, report it and stop.
 
 Skip if this is the first build of the change spec. The previous build may have been executed by a different agent — review from the record (the change spec and commits tagged `<tag><build>.*`), not from conversation memory.
 
-- Check the commits against the build's planned patches by comparing each commit subject to the patch name literally; note drift.
+- Run `onespec inspect <spec> <ID> [--redo <n>]` and review its missing patches, subject drift and extra commits.
 - Check that the previous build record has a valid `Status:` line and set it from what the record shows. Any of the four statuses the record layout lists is valid, including `planned, approved`. Flag a fully specified build record without a valid `Status:` line as a defect.
 - Check the previous build's "Author actions at completion" items. List an outstanding item as open, never passed, and present it with the new plan's grants at the checkpoint.
-- Inspect every later diff against the original evidence head and tree; reuse the recorded acceptance
+- Use the acceptance head and tree and the files listed for each later commit by `onespec inspect`. Reuse the recorded acceptance
   when every later commit changes only files the acceptance command does not read (the build record, other
   change specs and docs, or a release's version), and record those commits and the files they change;
   re-run only otherwise. Use the build's accept command when the project declares checkpoint commands. It asks nothing; the review questions wait for Step 4. The author has merged and released before the turn starts. Acceptance inherits the live/external rule: green suite alone does not pass a live claim — observe the real effect; missing or denied proof is a block, not a pass. Fix issues and re-verify until it passes, keeping all fixes **uncommitted**.
@@ -266,12 +266,9 @@ Skip if this is the first build of the change spec. The previous build may have 
 - For a live step added during review, apply Step 2's outside-repository assumption check
   and record what proved it before requesting authorization.
 - Reflect: if the build seriously drifted from its plan, propose a process change.
-- After the review, read every `event=start` line from the path in the build record's
-  `**Builder log.**` section. For a redo use
-  `python3 <absolute-skill-directory>/dispatch.py --log-path <ID> --redo <n>`. Run
-  `python3 <absolute-skill-directory>/dispatch.py --close <terminal>` for each terminal they
-  name. With no `launcher.close`, name the terminals as left open. A missing log file is a
-  visible error naming the path. If the log file records no terminal, say so; never guess a
+- After the review, run `python3 <absolute-skill-directory>/dispatch.py --close <terminal>`
+  for each terminal listed by `onespec inspect`. With no `launcher.close`, name the terminals as
+  left open. Report a missing log path from the inspect error. If inspect lists no terminal, say so; never guess a
   terminal name. A failed close is a visible error; report its output and the terminal to
   inspect before retrying.
 
