@@ -14,13 +14,12 @@ from hashlib import sha256
 from pathlib import Path
 
 if __package__:
-    from .agents import LAUNCH_RECORDS, LaunchIdentity, PermissionOptions, Policy
+    from .agents import LAUNCH_RECORDS, LaunchIdentity
     from .authoritems import open_items
     from .build_sections import (
         BUILD_ID,
         PATCH_TAG,
         build_sections,
-        find_build_section,
         is_redo,
         patch_pattern,
     )
@@ -40,13 +39,12 @@ if __package__:
 else:
     sys.dont_write_bytecode = True
     sys.path.insert(0, str(Path(__file__).resolve().parent))
-    from agents import LAUNCH_RECORDS, LaunchIdentity, PermissionOptions, Policy
+    from agents import LAUNCH_RECORDS, LaunchIdentity
     from authoritems import open_items
     from build_sections import (
         BUILD_ID,
         PATCH_TAG,
         build_sections,
-        find_build_section,
         is_redo,
         patch_pattern,
     )
@@ -154,34 +152,6 @@ def _build_id(spec: Path) -> str:
     return planned[0]
 
 
-def _allowances(spec: Path, build: str) -> Policy:
-    section = find_build_section(_text(spec), build, spec).body
-    paths = []
-    network = False
-    fence = ''
-    for line in section.splitlines():
-        marker = re.match(r'^\s*(`{3,}|~{3,})(.*)$', line)
-        if fence:
-            if marker and marker[1][0] == fence[0] and len(marker[1]) >= len(fence) and not marker[2].strip():
-                fence = ''
-        elif marker:
-            fence = marker[1]
-        elif match := re.match(r'^\s*ALLOW:\s*(.*?)\s*$', line):
-            directive = match[1]
-            if directive == 'network':
-                network = True
-            elif write := re.fullmatch(r'write (.+)', directive):
-                path = Path(write[1]).expanduser()
-                if not path.is_absolute():
-                    raise ValueError(f'ALLOW: write requires an absolute path in {spec}: {write[1]}')
-                paths.append(path)
-            else:
-                raise ValueError(f'Unsupported ALLOW: {directive} in {spec}; use ALLOW: write <absolute path> or ALLOW: network.')
-    if fence:
-        raise ValueError(f'Unterminated code fence in {spec}.')
-    return Policy(tuple(dict.fromkeys(paths)), network)
-
-
 def _record_launch(archive: Path, terminal: str, identity: LaunchIdentity) -> None:
     line = identity.log_line(terminal)
     path = archive / LAUNCH_RECORDS
@@ -222,7 +192,6 @@ def launch(spec: Path, *, skill: Path, builder: str | None = None, executor: str
     selected = settings['builder']
     log_path = build_log_path(cwd, build, redo, archive=archive)
     table = builder_tables(data, location)
-    allowances = Policy(()) if is_redo(redo) else _allowances(spec, build)
     if selected == 'self':
         return {'build': build, 'builder': 'self', 'build_log': str(log_path)}
     if selected not in table:
@@ -231,8 +200,8 @@ def launch(spec: Path, *, skill: Path, builder: str | None = None, executor: str
     command = definition.agent.command
     identify = command.identify if command else None
     identity = identify(definition.words, muse_settings) if identify else None
-    permissions = definition.agent.permissions if definition.use_permissions else None
-    options = permissions(cwd, allowances, log_path.parent) if permissions else PermissionOptions()
+    unattended = command.unattended_args if command else ()
+    permissions = 'unrestricted (no prompts, no sandbox)' if unattended else 'Builder runs with its own permissions'
     launcher = data.get('launcher', {})
     template = launcher.get('command') if isinstance(launcher, dict) else None
     if not isinstance(template, str) or not template.strip():
@@ -249,14 +218,15 @@ def launch(spec: Path, *, skill: Path, builder: str | None = None, executor: str
                  '\nSkip every live step in the original plan. A redo repeats code work only; '
                  'write only to its worktree, temporary directories and its Builder log. '
                  'Log each skipped live step in the Builder log as event=skip message="live step skipped in redo".')
-    builder_words = [*definition.words, *options.args]
-    env = definition.env | options.env
+    builder_words = [*definition.words, *unattended]
+    env = definition.env
     # Pass settings to the Builder even when the launcher starts it in a separate service.
     launch_words = ['env', *(f'{key}={value}' for key, value in env.items()), *builder_words] if env else builder_words
     values = {'{name}': [name], '{cwd}': [str(cwd.resolve())], '{builder_command}': launch_words, '{task}': [task]}
     argv = [argument for word in words for argument in values.get(word, [word])]
     display = subprocess.list2cmdline(builder_words) if os.name == 'nt' else shlex.join(builder_words)
     print(f'Builder {selected}: {display}', file=sys.stderr, flush=True)
+    print(f'permissions: {permissions}', file=sys.stderr, flush=True)
     try:
         result = subprocess.run(argv, cwd=cwd, timeout=30, check=False)
     except subprocess.TimeoutExpired as error:
@@ -272,8 +242,7 @@ def launch(spec: Path, *, skill: Path, builder: str | None = None, executor: str
             'program': program.executable, 'environment': program.environment,
             'build_log': str(log_path),
             **({'model': identity.model, 'effort': identity.effort} if identity is not None else {}),
-            'permissions': 'codex allowlist; approval never' if permissions else 'Builder runs with its own permissions',
-            **({'network': 'on' if allowances.network else 'off'} if permissions else {})}
+            'permissions': permissions}
 
 
 def wait_terminal(name: str, seconds: float, *, config: Path | None = None) -> dict[str, str]:

@@ -99,15 +99,10 @@ platform's standard user config directory: macOS `~/Library/Application Support`
 `model` or `effort` to use the agent's defaults. Cursor requires a model when setting effort.
 Use an `args` array for additional arguments and an `env` table for Builder environment variables.
 The Builder's `command` field is retired. `[launcher]` still supplies its `command` template.
-A Codex Builder may set `permissions = "codex"`. Dispatch then sets approval
-`never` and selects a profile extending `:workspace`, with the repository's git common
-directory and the current build's `ALLOW: write <path>` entries writable. Paths must be
-absolute after home expansion; spaces and quotes remain literal. A relative path or an
-unknown permissions adapter stops dispatch before starting a Builder. Without `permissions`,
-dispatch reports that the Builder runs with its own permissions.
-The build's `ALLOW: network` line adds `network={enabled=true}` to the Codex profile, allowing
-all hosts. Without that line, the profile inherits `:workspace`'s network denial and dispatch
-reports network is off. Other `ALLOW:` directives are errors and start no Builder.
+Dispatch starts Claude, Codex, Grok and Muse without approval prompts or an agent sandbox.
+It reports `permissions: unrestricted (no prompts, no sandbox)` for those Builders. Cursor
+runs with its own permissions. Existing Codex Builder tables may keep `permissions = "codex"`
+for compatibility. Dispatch uses the same arguments for Codex with or without that setting.
 Optional `[review] command` selects one fixed reviewer agent for maintainability checks, as a
 template with `{prompt}` once as a separate argument, for example
 `claude -p --model claude-sonnet-5-5 {prompt}`. It runs as that agent normally runs, with its own
@@ -420,17 +415,6 @@ by name before approval.
 - Assign the next sequential build number under the change spec's tag, e.g. `LC1`, at planning time only; backlog items carry no numbers. The number stays with the build.
 - From the project, run `python3 <absolute-skill-directory>/dispatch.py --log-path <ID>`
   and write the returned path in the build record's `**Builder log.**` section.
-
-For each approved live step that writes outside the checkout, write one
-`ALLOW: write <absolute path>` line in its build record (home expansion is supported).
-Keep these lines outside code fences. Plan approval approves those paths. Dispatch uses
-them when the selected Builder declares `permissions = "codex"`; omit unneeded paths.
-For approved network access, add `ALLOW: network` in the same build record. It permits all
-hosts; Codex 0.169 does not enforce per-domain rules under `codex sandbox`. Without the line,
-the dispatched Codex profile denies network. Other `ALLOW:` verbs are configuration errors.
-Plan a live step that creates a git worktree, such as `onespec redo`, for the Planner before or after
-dispatch, never for a Builder with `permissions = "codex"`: Codex keeps `.git` read-only inside writable
-paths, so that Builder cannot write the new worktree's `.git`.
 
 Write each author action and its `AUTHOR:` answer marker in the build record. Batch them at the
 checkpoint; the plan contains no mid-build author actions. Preserve existing grants and answer conditions.

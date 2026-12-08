@@ -1,25 +1,12 @@
-"""Describe each coding agent's command, permissions and session logs."""
+"""Describe each coding agent's command and session logs."""
 
 import json
-import subprocess
 from collections.abc import Callable, Iterator, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 
 LAUNCH_RECORDS = 'launches.jsonl'
-
-
-@dataclass(frozen=True)
-class Policy:
-    write_paths: tuple[Path, ...]
-    network: bool = False
-
-
-@dataclass(frozen=True)
-class PermissionOptions:
-    args: tuple[str, ...] = ()
-    env: dict[str, str] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -40,6 +27,7 @@ class Command:
     effort_flag: str | None = None
     effort_prefix: str = ''
     identify: Callable[[Sequence[str], Path | None], LaunchIdentity] | None = None
+    unattended_args: tuple[str, ...] = ()
 
     def build(self, model: str | None, effort: str | None) -> tuple[str, ...]:
         if effort is not None and self.effort_flag is None:
@@ -88,7 +76,6 @@ class Sessions:
 class Agent:
     name: str
     command: Command | None = None
-    permissions: Callable[[Path, Policy, Path | None], PermissionOptions] | None = None
     sessions: Sessions | None = None
 
 
@@ -172,35 +159,17 @@ def _identify_muse(words: Sequence[str], settings_path: Path | None) -> LaunchId
     return LaunchIdentity('muse', model, effort)
 
 
-def _codex_permissions(cwd: Path, policy: Policy, log_dir: Path | None = None) -> PermissionOptions:
-    try:
-        result = subprocess.run(['git', '-C', str(cwd), 'rev-parse', '--path-format=absolute', '--git-common-dir'],
-                                capture_output=True, text=True, timeout=30, check=False)
-    except (OSError, subprocess.TimeoutExpired) as error:
-        raise ValueError(f'Cannot read the repository git directory in {cwd}: {error}') from error
-    if result.returncode:
-        raise ValueError(f'Cannot identify the repository git directory in {cwd}: {result.stderr.strip()}')
-    common = Path(result.stdout.strip())
-    if not result.stdout.strip() or not common.is_absolute():
-        raise ValueError(f'Cannot identify an absolute repository git directory in {cwd}.')
-    extra = [log_dir] if log_dir is not None else []
-    filesystem = ', '.join(f'{json.dumps(str(path))}="write"' for path in dict.fromkeys([common, *policy.write_paths, *extra]))
-    network = ', network={enabled=true}' if policy.network else ''
-    profile = 'permissions.onespec-build={extends=":workspace", filesystem={' + filesystem + '}' + network + '}'
-    return PermissionOptions(('-c', 'approval_policy="never"', '-c', profile,
-                              '-c', 'default_permissions="onespec-build"'))
-
-
 AGENTS = {agent.name: agent for agent in (
-    Agent('claude', Command('claude', '--model', '--effort'),
+    Agent('claude', Command('claude', '--model', '--effort', unattended_args=('--dangerously-skip-permissions',)),
           sessions=Sessions('.claude/projects', '*.jsonl', _claude_text)),
-    Agent('codex', Command('codex', '-m', '-c', 'model_reasoning_effort='), _codex_permissions,
-          Sessions('.codex/sessions', 'rollout-*.jsonl', _codex_text,
-                   archived_directory='.codex/archived_sessions', compressed_pattern='rollout-*.jsonl.zst',
-                   activity_pattern='rollout-*.jsonl*')),
-    Agent('muse', Command('muse', '--model', '--reasoning-effort', identify=_identify_muse),
+    Agent('codex', Command('codex', '-m', '-c', 'model_reasoning_effort=',
+                           unattended_args=('--dangerously-bypass-approvals-and-sandbox',)),
+          sessions=Sessions('.codex/sessions', 'rollout-*.jsonl', _codex_text,
+                            archived_directory='.codex/archived_sessions', compressed_pattern='rollout-*.jsonl.zst',
+                            activity_pattern='rollout-*.jsonl*')),
+    Agent('muse', Command('muse', '--model', '--reasoning-effort', identify=_identify_muse, unattended_args=('--yolo',)),
           sessions=Sessions('.local/share/muse/sessions', 'session.jsonl', _muse_text)),
-    Agent('grok', Command('grok', '-m', '--reasoning-effort'),
+    Agent('grok', Command('grok', '-m', '--reasoning-effort', unattended_args=('--sandbox', 'off', '--always-approve')),
           sessions=Sessions('.grok/sessions', 'chat_history.jsonl', _grok_text, activity_pattern='usage.json')),
     Agent('cursor', Command('cursor-agent', '--model')),
     Agent('opencode', sessions=Sessions('.local/share/opencode', 'opencode.db')),

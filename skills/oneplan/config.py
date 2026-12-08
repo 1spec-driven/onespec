@@ -23,7 +23,6 @@ class Builder:
     agent: Agent
     words: tuple[str, ...]
     env: dict[str, str]
-    use_permissions: bool
 
 
 @dataclass(frozen=True)
@@ -180,10 +179,10 @@ def read_builder(name: str, entry: object, location: Path) -> Builder:
         ):
             raise ValueError('env must be a table of variable names and string values')
         permissions = entry.get('permissions')
-        if permissions not in (None, 'codex') or (permissions is not None and agent.permissions is None):
+        if permissions is not None and (permissions != 'codex' or agent_name != 'codex'):
             raise ValueError('permissions = "codex" requires agent = "codex"; otherwise omit permissions')
         words = agent.command.build(_optional_string(entry, 'model'), _optional_string(entry, 'effort'))
-        return Builder(agent, (*words, *args), env, permissions is not None)
+        return Builder(agent, (*words, *args), env)
     except ValueError as error:
         raise ValueError(f'Invalid builders.{name} in {location}: {error}') from error
 

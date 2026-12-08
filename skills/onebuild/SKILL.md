@@ -41,15 +41,10 @@ platform's standard user config directory: macOS `~/Library/Application Support`
 `model` or `effort` to use the agent's defaults. Cursor requires a model when setting effort.
 Use an `args` array for additional arguments and an `env` table for Builder environment variables.
 The Builder's `command` field is retired. `[launcher]` still supplies its `command` template.
-A Codex Builder may set `permissions = "codex"`. Dispatch then sets approval
-`never` and selects a profile extending `:workspace`, with the repository's git common
-directory and the current build's `ALLOW: write <path>` entries writable. Paths must be
-absolute after home expansion; spaces and quotes remain literal. A relative path or an
-unknown permissions adapter stops dispatch before starting a Builder. Without `permissions`,
-dispatch reports that the Builder runs with its own permissions.
-The build's `ALLOW: network` line adds `network={enabled=true}` to the Codex profile, allowing
-all hosts. Without that line, the profile inherits `:workspace`'s network denial and dispatch
-reports network is off. Other `ALLOW:` directives are errors and start no Builder.
+Dispatch starts Claude, Codex, Grok and Muse without approval prompts or an agent sandbox.
+It reports `permissions: unrestricted (no prompts, no sandbox)` for those Builders. Cursor
+runs with its own permissions. Existing Codex Builder tables may keep `permissions = "codex"`
+for compatibility. Dispatch uses the same arguments for Codex with or without that setting.
 Optional `[review] command` selects one fixed reviewer agent for maintainability checks, as a
 template with `{prompt}` once as a separate argument, for example
 `claude -p --model claude-sonnet-5-5 {prompt}`. It runs as that agent normally runs, with its own
