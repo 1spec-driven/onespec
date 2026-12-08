@@ -48,8 +48,8 @@ Each build record contains these parts in order:
 3. Acceptance
 4. Author actions at completion
 5. Patches
-6. Builder log — only the path to the gitignored Builder log file
-   (`<build_logs>/<ID>.build.log`); the file itself holds the logfmt lines
+6. Builder log — only the path to the Builder log file outside the checkout. The file itself
+   holds the logfmt lines.
 7. Review
 
 Goal tracking applies only to a change spec whose goals carry points. A spec without goals, or
@@ -87,10 +87,8 @@ are a visible configuration error; do not silently choose one.
   forces it once regardless of the other settings.
 - `builder: self | <builder-table name>`, default `self`: select who executes `onebuild`.
   OnePlan reads settings but does not dispatch a Builder.
-- `build_logs: <path>`, default `logs`: directory the Builder writes its log file to, relative to
-  the root of the checkout the Builder runs in when not absolute. The Builder log file for a build
-  is `<build_logs>/<ID>.build.log`, or `<build_logs>/<ID>.redo<n>.build.log` for a redo. A project
-  can relocate it by setting `build_logs` in its agent instructions or system config.
+
+The retired `build_logs` setting is an error. Builder logs live in the OneSpec log directory.
 
 Use `builder: <name>` as the invocation override; OneBuild passes it as `dispatch.py --builder <name>`.
 
@@ -169,11 +167,10 @@ When that approval is already committed, preserve it without an empty commit. Pr
 
 ### Builder log file and relaunching
 
-The Builder writes its log to `<build_logs>/<ID>.build.log`, or `<build_logs>/<ID>.redo<n>.build.log`
-for a redo, where `build_logs` is a OneSpec setting (default `logs` relative to the root of the checkout
-the Builder runs in). On its first write the Builder creates that directory with a `.gitignore` holding
-`*`, so the logs stay out of git without editing the project's ignore file. The build record's
-`**Builder log.**` section holds only that path, which the Planner writes when it plans the build.
+The Builder writes its log to the absolute path supplied by dispatch, creating its folder on the
+first write. Each project has one folder under the OneSpec log directory. A redo's log is named
+`<ID>.redo<n>.build.log` in the main checkout's folder. The build record's `**Builder log.**`
+section holds only the path, which the Planner writes when it plans the build.
 The Builder writes one logfmt line per outcome — a patch's verification, a dependency check, an attempt,
 being stuck, resuming, the final acceptance or the hand-off. Quoted command output goes to the evidence
 file the line names. Order a line's keys by importance to the author: `event` first,
@@ -272,8 +269,9 @@ Skip if this is the first build of the change spec. The previous build may have 
 - For a live step added during review, apply Step 2's outside-repository assumption check
   and record what proved it before requesting authorization.
 - Reflect: if the build seriously drifted from its plan, propose a process change.
-- After the review, read every `event=start` line from the reviewed build's Builder log file
-  (`<build_logs>/<ID>.build.log`, and the redo file when reviewing a redo) and run
+- After the review, read every `event=start` line from the path in the build record's
+  `**Builder log.**` section. For a redo use
+  `python3 <absolute-skill-directory>/dispatch.py --log-path <ID> --redo <n>`. Run
   `python3 <absolute-skill-directory>/dispatch.py --close <terminal>` for each terminal they
   name. With no `launcher.close`, name the terminals as left open. A missing log file is a
   visible error naming the path. If the log file records no terminal, say so; never guess a
@@ -420,9 +418,8 @@ by name before approval.
   the question.
 - For each acceptance clause, ask who can execute it. A clause only the author can discharge (a write to a personal account, a production change, a physical observation, a paid call, a credential the agent does not hold) goes in an "Author actions at completion" section of the build, beside the patches rather than inside the acceptance prose. Name each action, who does it, and the clause it discharges. Shape it for a human: one reviewable file beats many interactive prompts. With checkpoint commands, an authorization is an authorize question and a verification is a review question; the section lists them.
 - Assign the next sequential build number under the change spec's tag, e.g. `LC1`, at planning time only; backlog items carry no numbers. The number stays with the build.
-- Write the build's Builder log path in its `**Builder log.**` section (for example
-  `logs/<ID>.build.log`, or the resolved `build_logs` path for a redo suffix when relevant);
-  the Builder creates the log directory's `.gitignore` on its first write.
+- From the project, run `python3 <absolute-skill-directory>/dispatch.py --log-path <ID>`
+  and write the returned path in the build record's `**Builder log.**` section.
 
 For each approved live step that writes outside the checkout, write one
 `ALLOW: write <absolute path>` line in its build record (home expansion is supported).

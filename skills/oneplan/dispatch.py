@@ -10,6 +10,7 @@ import subprocess
 import sys
 import threading
 import uuid
+from hashlib import sha256
 from pathlib import Path
 
 if __package__:
@@ -25,7 +26,6 @@ if __package__:
     )
     from .config import (
         archive_directory,
-        build_logs_setting,
         builder_settings,
         builder_tables,
         close_words,
@@ -52,7 +52,6 @@ else:
     )
     from config import (
         archive_directory,
-        build_logs_setting,
         builder_settings,
         builder_tables,
         close_words,
@@ -66,7 +65,7 @@ else:
     )
 
 _MAX_INPUT_BYTES = 1024 * 1024
-_KEYS = ('review', 'builder', 'build_logs')
+_KEYS = ('review', 'builder')
 _REVIEW_TIMEOUT = 30 * 60
 _MAX_REVIEW_BYTES = 1024 * 1024
 _MAX_REVIEW_LOCATIONS = 100
@@ -103,32 +102,48 @@ def _project_settings(cwd: Path) -> dict[str, str]:
             section = re.split(r'(?m)^#{1,2} ', text[heading.end():], maxsplit=1)[0]
             if re.search(r'(?m)^\s*(?:-\s*)?executor:', section):
                 raise ValueError(f'Retired executor: setting in {path}; use builder:.')
-            for key, value in re.findall(r'(?m)^\s*(?:-\s*)?(review|builder|build_logs):\s*([^\n]+)', section):
+            for key, value in re.findall(r'(?m)^[ \t]*(?:-[ \t]*)?(review|builder|build_logs):[ \t]*([^\n]*)', section):
+                if key == 'build_logs':
+                    builder_settings({key: value}, path)
                 value = value.strip().strip('`')
                 if key in local and local[key] != value:
                     raise ValueError(f'Conflicting OneSpec {key} settings in {directory}; reconcile AGENTS.md and CLAUDE.md.')
                 local[key] = value
-        if 'build_logs' in local:
-            local['build_logs'] = build_logs_setting(local, directory)
         resolved.update(builder_settings(local, directory))
     return resolved
 
 
 def _checkout_root(cwd: Path) -> Path:
-    for directory in (cwd.resolve(), *cwd.resolve().parents):
-        if (directory / '.git').exists():
+    cwd = cwd.resolve()
+    for directory in (cwd, *cwd.parents):
+        marker = directory / '.git'
+        if (marker / 'HEAD').is_file():
             return directory
-    return cwd.resolve()
+        if marker.is_file():
+            # Git reads the common directory and reports the main worktree first.
+            command = ['git', '-C', str(directory), 'worktree', 'list', '--porcelain', '-z']
+            try:
+                result = subprocess.run(command, capture_output=True, timeout=30, check=False)
+            except (OSError, subprocess.TimeoutExpired) as error:
+                raise ValueError(f'Cannot find the main checkout for {cwd}: {error}') from error
+            line = os.fsdecode(result.stdout.split(b'\0', 1)[0])
+            prefix = 'worktree '
+            if result.returncode or not line.startswith(prefix):
+                raise ValueError(f'Cannot find the main checkout for {cwd}: {os.fsdecode(result.stderr).strip()}')
+            return Path(line[len(prefix):]).resolve()
+    return cwd
 
 
-def _build_log(cwd: Path, configured: str, build: str, redo: int) -> tuple[Path, Path]:
-    configured_path = Path(configured).expanduser()
-    if configured_path.is_absolute():
-        directory = configured_path
-    else:
-        directory = _checkout_root(cwd) / configured_path
+def build_log_path(cwd: Path, build: str, redo: int = 0, *, archive: Path | None = None) -> Path:
+    if not re.fullmatch(BUILD_ID, build):
+        raise ValueError('Supply a build ID such as VT5.')
+    if type(redo) is not int or redo < 0:
+        raise ValueError('redo must be a non-negative integer.')
+    checkout = _checkout_root(cwd)
+    digest = sha256(os.fsencode(checkout)).hexdigest()[:8]
+    directory = archive_directory() if archive is None else archive
     filename = f'{build}.redo{redo}.build.log' if is_redo(redo) else f'{build}.build.log'
-    return directory, directory / filename
+    return directory.absolute() / f'{checkout.name}-{digest}' / filename
 
 
 def _build_id(spec: Path) -> str:
@@ -185,8 +200,6 @@ def launch(spec: Path, *, skill: Path, builder: str | None = None, executor: str
            archive: Path | None = None, muse_settings: Path | None = None) -> dict[str, str]:
     if executor is not None:
         raise ValueError('Retired executor: invocation override; use builder: (or --builder instead of --executor).')
-    if type(redo) is not int or redo < 0:
-        raise ValueError('redo must be a non-negative integer.')
     cwd = Path.cwd() if cwd is None else cwd
     build = _build_id(spec)
     items = [f'{spec}:{line}: {action}' for line, action in open_items(spec, dispatch=build)]
@@ -207,8 +220,7 @@ def launch(spec: Path, *, skill: Path, builder: str | None = None, executor: str
     settings.update(builder_settings(override, Path('invocation')))
     validate_settings(settings, location)
     selected = settings['builder']
-    build_logs = project_settings.get('build_logs') or build_logs_setting(configured, location)
-    log_directory, log_path = _build_log(cwd, build_logs, build, redo)
+    log_path = build_log_path(cwd, build, redo, archive=archive)
     table = builder_tables(data, location)
     allowances = Policy(()) if is_redo(redo) else _allowances(spec, build)
     if selected == 'self':
@@ -220,7 +232,7 @@ def launch(spec: Path, *, skill: Path, builder: str | None = None, executor: str
     identify = command.identify if command else None
     identity = identify(definition.words, muse_settings) if identify else None
     permissions = definition.agent.permissions if definition.use_permissions else None
-    options = permissions(cwd, allowances, log_directory) if permissions else PermissionOptions()
+    options = permissions(cwd, allowances, log_path.parent) if permissions else PermissionOptions()
     launcher = data.get('launcher', {})
     template = launcher.get('command') if isinstance(launcher, dict) else None
     if not isinstance(template, str) or not template.strip():
@@ -230,11 +242,12 @@ def launch(spec: Path, *, skill: Path, builder: str | None = None, executor: str
         raise ValueError(f'Cannot find the onebuild skill: {skill}')
     program = resolve_builder_program(data, selected, definition)
     name = name or 'onebuild-' + uuid.uuid4().hex[:12]
-    task = f'Execute build {build}: apply the onebuild skill at {json.dumps(str(skill.resolve()))} to the change spec {json.dumps(str(spec.resolve()))}.\nbuilder: self\nterminal: {name}'
+    task = (f'Execute build {build}: apply the onebuild skill at {json.dumps(str(skill.resolve()))} to the change spec '
+            f'{json.dumps(str(spec.resolve()))}.\nbuilder: self\nterminal: {name}\nlog: {log_path}')
     if is_redo(redo):
         task += (f'\nredo: {redo}\nPrint the start line exactly: OneSpec build: {build} redo={redo}'
                  '\nSkip every live step in the original plan. A redo repeats code work only; '
-                 'write nothing outside its worktree and temporary directories. '
+                 'write only to its worktree, temporary directories and its Builder log. '
                  'Log each skipped live step in the Builder log as event=skip message="live step skipped in redo".')
     builder_words = [*definition.words, *options.args]
     env = definition.env | options.env
@@ -470,6 +483,8 @@ def main() -> None:
     terminal.add_argument('--wait', metavar='TERMINAL')
     terminal.add_argument('--close', metavar='TERMINAL')
     terminal.add_argument('--review', nargs=2, metavar=('SPEC', 'BUILD'))
+    terminal.add_argument('--log-path', metavar='BUILD')
+    parser.add_argument('--redo', type=int, default=0)
     parser.add_argument('--seconds', type=float, default=60)
     parser.add_argument('--builder')
     parser.add_argument('--executor', help=argparse.SUPPRESS)
@@ -477,6 +492,11 @@ def main() -> None:
     parser.add_argument('--name')
     args = parser.parse_args()
     try:
+        if args.log_path is not None:
+            if args.spec is not None:
+                parser.error('Do not pass a change spec with --log-path.')
+            print(build_log_path(Path.cwd(), args.log_path, args.redo))
+            return
         if args.review is not None:
             if args.spec is not None:
                 parser.error('Do not pass a positional change spec with --review.')
@@ -493,7 +513,7 @@ def main() -> None:
         else:
             if args.spec is None:
                 parser.error('Pass a change spec, --wait TERMINAL or --close TERMINAL.')
-            result = launch(args.spec, builder=args.builder, executor=args.executor, config=args.config, name=args.name,
+            result = launch(args.spec, builder=args.builder, executor=args.executor, config=args.config, name=args.name, redo=args.redo,
                             skill=Path(__file__).with_name('SKILL.md'))
     except (ValueError, RuntimeError, OSError) as error:
         print(f'onebuild: {error}', file=sys.stderr)

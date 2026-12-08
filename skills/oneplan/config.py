@@ -119,13 +119,6 @@ def command_words(value: str, *, windows: bool | None = None) -> list[str]:
     return words
 
 
-def build_logs_setting(settings: dict, location: Path) -> str:
-    value = settings.get('build_logs', 'logs')
-    if not isinstance(value, str) or not value.strip():
-        raise ValueError(f'Invalid build_logs setting in {location}; supply a non-empty path.')
-    return value.strip()
-
-
 def validate_settings(settings: dict, location: Path) -> None:
     if not isinstance(settings, dict):
         raise ValueError(f'settings must be a table in {location}')
@@ -138,6 +131,8 @@ def builder_settings(settings: dict, location: Path) -> dict:
     """Validate the Builder setting within one precedence level."""
     if 'executor' in settings:
         raise ValueError(f'Retired executor setting in {location}; use builder.')
+    if 'build_logs' in settings:
+        raise ValueError(f'Retired build_logs setting in {location}; remove it. Builder logs now go in the OneSpec log directory ({archive_directory()}).')
     selected = settings.get('builder', 'self')
     if not isinstance(selected, str) or not selected.strip():
         raise ValueError(f'Invalid builder setting in {location}')
@@ -233,7 +228,6 @@ def validate_system_config() -> tuple[Path, dict[str, BuilderProgram]]:
     try:
         settings = data.get('settings', {})
         validate_settings(settings, location)
-        build_logs_setting(settings, location)
         table = builder_tables(data, location)
         resolved = {}
         for name, entry in table.items():

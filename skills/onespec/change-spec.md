@@ -35,8 +35,8 @@ Each build record contains these parts in order:
 3. Acceptance
 4. Author actions at completion
 5. Patches
-6. Builder log — only the path to the gitignored Builder log file
-   (`<build_logs>/<ID>.build.log`); the file itself holds the logfmt lines
+6. Builder log — only the path to the Builder log file outside the checkout. The file itself
+   holds the logfmt lines.
 7. Review
 
 Goal tracking applies only to a change spec whose goals carry points. A spec without goals, or

@@ -10,8 +10,8 @@ Input: a planned build with ordered atomic patches (see `oneplan`). For each pat
 Read the planned build ID from the change spec and print `OneSpec build: <ID>` as a visible
 assistant line at the start of this invocation. Do not invent an ID. When the task supplies `redo: <n>`, print
 `OneSpec build: <ID> redo=<n>` instead; keep this identity across restarts.
-A redo repeats code work only. Skip every live step in the original plan, write nothing
-outside its worktree and temporary directories, and log each skipped live step in the
+A redo repeats code work only. Skip every live step in the original plan, write only to its
+worktree, temporary directories and its Builder log, and log each skipped live step in the
 Builder log as `event=skip message="live step skipped in redo"`.
 
 When the task supplies `terminal: <name>`, make the first Builder log line
@@ -29,10 +29,8 @@ are a visible configuration error; do not silently choose one.
   forces it once regardless of the other settings.
 - `builder: self | <builder-table name>`, default `self`: select who executes `onebuild`.
   OnePlan reads settings but does not dispatch a Builder.
-- `build_logs: <path>`, default `logs`: directory the Builder writes its log file to, relative to
-  the root of the checkout the Builder runs in when not absolute. The Builder log file for a build
-  is `<build_logs>/<ID>.build.log`, or `<build_logs>/<ID>.redo<n>.build.log` for a redo. A project
-  can relocate it by setting `build_logs` in its agent instructions or system config.
+
+The retired `build_logs` setting is an error. Builder logs live in the OneSpec log directory.
 
 Use `builder: <name>` as the invocation override; OneBuild passes it as `dispatch.py --builder <name>`.
 
@@ -111,11 +109,10 @@ When that approval is already committed, preserve it without an empty commit. Pr
 
 ### Builder log file and relaunching
 
-The Builder writes its log to `<build_logs>/<ID>.build.log`, or `<build_logs>/<ID>.redo<n>.build.log`
-for a redo, where `build_logs` is a OneSpec setting (default `logs` relative to the root of the checkout
-the Builder runs in). On its first write the Builder creates that directory with a `.gitignore` holding
-`*`, so the logs stay out of git without editing the project's ignore file. The build record's
-`**Builder log.**` section holds only that path, which the Planner writes when it plans the build.
+The Builder writes its log to the absolute path supplied by dispatch, creating its folder on the
+first write. Each project has one folder under the OneSpec log directory. A redo's log is named
+`<ID>.redo<n>.build.log` in the main checkout's folder. The build record's `**Builder log.**`
+section holds only the path, which the Planner writes when it plans the build.
 The Builder writes one logfmt line per outcome — a patch's verification, a dependency check, an attempt,
 being stuck, resuming, the final acceptance or the hand-off. Quoted command output goes to the evidence
 file the line names. Order a line's keys by importance to the author: `event` first,
@@ -198,9 +195,11 @@ for it before a retry. Apply this rule with both author-item and checkpoint-comm
    Unknown builder or missing launcher is a visible error and starts nothing. Report any
    helper error and stop; never fall back to self after a failed dispatch.
 
-   If the result says `builder: self`, continue below. Otherwise the helper starts the
+   If the result says `builder: self`, use the task's `log: <path>` when present and
+   the helper's `build_log` otherwise. Pass `--redo <n>` to the helper for a redo.
+   Otherwise the helper starts the
    selected Builder through the configured launcher with a task naming this `onebuild`
-   by absolute path, the change spec and build ID, and `builder: self` to prevent a loop.
+   by absolute path, the change spec, build ID, log path and `builder: self` to prevent a loop.
    After reporting the terminal name, follow Terminal hand-off. **Stop this invocation** if
    background resumption is unavailable, after saying you are not watching. Do not implement the
    delegated build; the Planner reads its log file and commits, then relaunches on progress or
@@ -269,8 +268,8 @@ Each build record contains these parts in order:
 3. Acceptance
 4. Author actions at completion
 5. Patches
-6. Builder log — only the path to the gitignored Builder log file
-   (`<build_logs>/<ID>.build.log`); the file itself holds the logfmt lines
+6. Builder log — only the path to the Builder log file outside the checkout. The file itself
+   holds the logfmt lines.
 7. Review
 
 Goal tracking applies only to a change spec whose goals carry points. A spec without goals, or
@@ -302,8 +301,7 @@ is a build not delivered.
    its accept command unchanged: it asks nothing. An unanswered required action stops the run;
    report it without answering or routing around it. Build-level verification beyond the patches'
    runs only when the plan names it. No step re-runs a check that already ran on the same code.
-7. **Record final acceptance in the Builder log file.** Write logfmt lines in
-   `<build_logs>/<ID>.build.log` (or `<ID>.redo<n>.build.log`): command, head, tree, verdict, counts
+7. **Record final acceptance in the Builder log file.** Record command, head, tree, verdict, counts
    and evidence path, together with the per-check outcomes. Use the shared Builder log format;
    quoted command output belongs in the evidence file the line names, not in the log itself. Keep
    environment details and the script hash in the evidence file it names. Raw evidence stays
