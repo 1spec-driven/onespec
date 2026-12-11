@@ -1,12 +1,14 @@
-"""Aggregate API-equivalent build costs with verified override provenance."""
+"""Aggregate API-equivalent build costs using rates with verified provenance."""
 
 import calendar
 import hashlib
 import json
 import math
+import tomllib
 from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass, field
 from datetime import date
+from importlib.resources import files
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -55,15 +57,25 @@ class _ModelCost:
     references: set[tuple[str, str]] = field(default_factory=set)
 
 
-def load_prices(path: Path | None = None) -> dict[str, PriceOverride]:
-    location, config = read_config(path)
+def _read_price_table(data: dict, location: str | Path) -> dict[str, PriceOverride]:
     try:
-        prices = config.get('prices', {})
+        prices = data.get('prices', {})
         if not isinstance(prices, dict):
             raise ValueError('prices must be a table of model names')
         return {model: PriceOverride(**values) for model, values in prices.items()}
     except (TypeError, ValueError, AttributeError, OverflowError) as error:
-        raise ValueError(f'Invalid price override in {location}: {error}') from error
+        raise ValueError(f'Invalid prices in {location}: {error}') from error
+
+
+def load_prices(path: Path | None = None) -> dict[str, PriceOverride]:
+    location, config = read_config(path)
+    resource = files('onespec').joinpath('prices.toml')
+    try:
+        with resource.open('rb') as source:
+            packaged = tomllib.load(source)
+    except (OSError, ValueError) as error:
+        raise ValueError(f'Cannot read packaged prices {resource}: {error}') from error
+    return _read_price_table(packaged, str(resource)) | _read_price_table(config, location)
 
 
 def unpriced_free_models(unknown: Sequence[str]) -> set[str]:
@@ -111,7 +123,7 @@ def prices_digest(prices: Mapping[str, PriceOverride]) -> str:
 
 
 def stale_price_notices(prices: Mapping[str, PriceOverride], *, today: date | None = None) -> list[str]:
-    """Name overrides older than one calendar month, clamped at month end."""
+    """Name rates older than one calendar month, clamped at month end."""
     today = date.today() if today is None else today
     notices = []
     for model, price in sorted(prices.items()):
@@ -121,5 +133,5 @@ def stale_price_notices(prices: Mapping[str, PriceOverride], *, today: date | No
         year, month = (recorded.year + 1, 1) if recorded.month == 12 else (recorded.year, recorded.month + 1)
         expires = date(year, month, min(recorded.day, calendar.monthrange(year, month)[1]))
         if expires < today:
-            notices.append(f'Stale price override: {model}, as_of {price.as_of}, source {price.source}; refresh the verified rates in OneSpec config.')
+            notices.append(f'Stale price: {model}, as_of {price.as_of}, source {price.source}; refresh the verified rates in OneSpec config.')
     return notices

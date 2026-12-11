@@ -1,0 +1,52 @@
+[prices."gpt-6.1-sol"]
+input = 2.0
+cached_input = 0.10
+cache_write = 2.50
+output = 10.0
+source = "https://developers.openai.com/api/docs/models/gpt-6.1-sol"
+as_of = "2026-11-16"
+long_context_threshold = 272000
+
+[prices."gpt-6.2-sol"]
+input = 2.0
+cached_input = 0.10
+cache_write = 2.50
+output = 10.0
+source = "https://developers.openai.com/api/docs/models/gpt-6.2-sol"
+as_of = "2026-11-23"
+long_context_threshold = 272000
+
+[prices."gpt-6-astra"]
+input = 10.0
+cached_input = 1.0
+cache_write = 12.50
+output = 50.0
+source = "https://developers.openai.com/api/docs/models/gpt-6-astra"
+as_of = "2026-11-16"
+long_context_threshold = 272000
+
+[prices."gpt-5.6-sol"]
+input = 4.0
+cached_input = 0.40
+cache_write = 5.0
+output = 20.0
+source = "https://developers.openai.com/api/docs/models/gpt-5.6-sol"
+as_of = "2026-11-16"
+long_context_threshold = 272000
+
+[prices."gpt-5.6-luna"]
+input = 0.20
+cached_input = 0.02
+cache_write = 0.25
+output = 1.20
+source = "https://developers.openai.com/api/docs/models/gpt-5.6-luna"
+as_of = "2026-11-16"
+long_context_threshold = 272000
+
+[prices."z-ai/glm-5.2"]
+input = 1.40
+cached_input = 0.26
+cache_write = 0.0
+output = 4.40
+source = "https://docs.z.ai/guides/overview/pricing"
+as_of = "2026-11-16"
