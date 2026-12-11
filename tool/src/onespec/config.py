@@ -17,6 +17,12 @@ else:
     from agents import AGENTS, Agent, get_agent
 
 _MAX_CONFIG_BYTES = 1024 * 1024
+_LAUNCHER_DEFAULTS = {
+    'command': 'onespec launch hc --name {name} --cwd {cwd} {builder_command} {task}',
+    'wait': 'hc wait {name}',
+    'close': 'hc kill {name}',
+    'which': 'hc exec which {program}',
+}
 
 
 @dataclass(frozen=True)
@@ -227,9 +233,15 @@ def launcher_words(template: str) -> list[str]:
     return words
 
 
+def launcher_templates(data: dict) -> dict[str, str]:
+    return _LAUNCHER_DEFAULTS | data.get('launcher', {})
+
+
 def resolve_builder_program(data: dict, name: str, builder: Builder) -> BuilderProgram:
     program = builder.words[0]
     template = data.get('launcher', {}).get('which')
+    if template is None and shutil.which('hc') is not None:
+        template = _LAUNCHER_DEFAULTS['which']
     if template is None:
         path = builder.env.get('PATH')
         executable = shutil.which(program) if path is None else shutil.which(program, path=path)

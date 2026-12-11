@@ -6,6 +6,7 @@ import math
 import os
 import re
 import shlex
+import shutil
 import subprocess
 import sys
 import threading
@@ -29,6 +30,7 @@ if __package__:
         builder_settings,
         builder_tables,
         close_words,
+        launcher_templates,
         launcher_words,
         read_config,
         resolve_builder_program,
@@ -55,6 +57,7 @@ else:
         builder_settings,
         builder_tables,
         close_words,
+        launcher_templates,
         launcher_words,
         read_config,
         resolve_builder_program,
@@ -170,6 +173,20 @@ def _record_launch(archive: Path, terminal: str, identity: LaunchIdentity) -> No
                            f'access and append this JSON line to {path} on a new line.\n{line}') from error
 
 
+def _check_default_launcher() -> None:
+    remedy = 'Install hc, configure [launcher], or use builder: self. No Builder was started.'
+    hc = shutil.which('hc')
+    if hc is None:
+        raise ValueError(f'hc is not executable on PATH. {remedy}')
+    try:
+        result = subprocess.run([hc, 'ls'], capture_output=True, text=True, timeout=10, check=False)
+    except (OSError, subprocess.TimeoutExpired) as error:
+        raise ValueError(f'hc ls failed: {error}. {remedy}') from error
+    if result.returncode:
+        detail = result.stderr.strip() or result.stdout.strip() or f'exit status {result.returncode}'
+        raise ValueError(f'hc ls failed: {detail}. {remedy}')
+
+
 def launch(spec: Path, *, skill: Path, builder: str | None = None, executor: str | None = None, config: Path | None = None,
            cwd: Path | None = None, name: str | None = None, redo: int = 0,
            archive: Path | None = None, muse_settings: Path | None = None) -> dict[str, str]:
@@ -203,13 +220,12 @@ def launch(spec: Path, *, skill: Path, builder: str | None = None, executor: str
     identity = definition.agent.identify_launch(definition.words, muse_settings)
     unattended = definition.agent.unattended_args
     permissions = 'unrestricted (no prompts, no sandbox)' if unattended else 'Builder runs with its own permissions'
-    launcher = data.get('launcher', {})
-    template = launcher.get('command') if isinstance(launcher, dict) else None
-    if not isinstance(template, str) or not template.strip():
-        raise ValueError(f'Missing launcher.command in {location}; no Builder was started.')
-    words = launcher_words(template)
+    launcher = launcher_templates(data)
+    words = launcher_words(launcher['command'])
     if not skill.is_file():
         raise ValueError(f'Cannot find the onebuild skill: {skill}')
+    if 'command' not in data.get('launcher', {}):
+        _check_default_launcher()
     program = resolve_builder_program(data, selected, definition)
     program.require_installed()
     name = name or 'onebuild-' + uuid.uuid4().hex[:12]
@@ -229,7 +245,7 @@ def launch(spec: Path, *, skill: Path, builder: str | None = None, executor: str
     display = subprocess.list2cmdline(builder_words) if os.name == 'nt' else shlex.join(builder_words)
     print(f'Builder {selected}: {display}', file=sys.stderr, flush=True)
     print(f'permissions: {permissions}', file=sys.stderr, flush=True)
-    _close_previous_terminals(log_path, launcher.get('close'))
+    _close_previous_terminals(log_path, launcher['close'])
     try:
         result = subprocess.run(argv, cwd=cwd, timeout=30, check=False)
     except subprocess.TimeoutExpired as error:
@@ -252,9 +268,7 @@ def wait_terminal(name: str, seconds: float, *, config: Path | None = None) -> d
     if not math.isfinite(seconds) or not 0 <= seconds <= 3600:
         raise ValueError('Wait limit must be between 0 and 3600 seconds.')
     _, data = read_config(config)
-    template = data.get('launcher', {}).get('wait')
-    if template is None:
-        return {'terminal': name, 'reason': 'Planner is not watching; configure launcher.wait.'}
+    template = launcher_templates(data)['wait']
     command = [name if word == '{name}' else word for word in wait_words(template)]
     try:
         with subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as process:
@@ -287,9 +301,7 @@ def wait_terminal(name: str, seconds: float, *, config: Path | None = None) -> d
 
 def close_terminal(name: str, *, config: Path | None = None) -> dict[str, str | int]:
     _, data = read_config(config)
-    template = data.get('launcher', {}).get('close')
-    if template is None:
-        return {'terminal': name, 'reason': 'Terminal stays open; configure launcher.close.'}
+    template = launcher_templates(data)['close']
     return {'terminal': name, 'reason': 'terminal closed', 'exit_code': _run_close(name, template)}
 
 
@@ -306,15 +318,12 @@ def _run_close(name: str, template: str, *, capture_output: bool = False) -> int
     return result.returncode
 
 
-def _close_previous_terminals(log: Path, template: str | None) -> None:
+def _close_previous_terminals(log: Path, template: str) -> None:
     try:
         terminals = started_terminals(log)
     except (FileNotFoundError, NotADirectoryError):
         return
     for name in terminals:
-        if template is None:
-            print(f'WARN {name} left open; configure launcher.close', file=sys.stderr, flush=True)
-            continue
         try:
             _run_close(name, template, capture_output=True)
         except RuntimeError as error:
