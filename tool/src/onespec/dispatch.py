@@ -30,10 +30,10 @@ if __package__:
         builder_tables,
         close_words,
         launcher_words,
-        read_builder,
         read_config,
         resolve_builder_program,
         review_words,
+        select_builder,
         validate_settings,
         wait_words,
     )
@@ -56,10 +56,10 @@ else:
         builder_tables,
         close_words,
         launcher_words,
-        read_builder,
         read_config,
         resolve_builder_program,
         review_words,
+        select_builder,
         validate_settings,
         wait_words,
     )
@@ -199,9 +199,7 @@ def launch(spec: Path, *, skill: Path, builder: str | None = None, executor: str
     table = builder_tables(data, location)
     if selected == 'self':
         return {'build': build, 'builder': 'self', 'build_log': str(log_path)}
-    if selected not in table:
-        raise ValueError(f'Unknown builder {selected!r} in {location}; configure builders.{selected}.agent.')
-    definition = read_builder(selected, table[selected], location)
+    definition = select_builder(selected, table, location)
     identity = definition.agent.identify_launch(definition.words, muse_settings)
     unattended = definition.agent.unattended_args
     permissions = 'unrestricted (no prompts, no sandbox)' if unattended else 'Builder runs with its own permissions'
@@ -213,6 +211,7 @@ def launch(spec: Path, *, skill: Path, builder: str | None = None, executor: str
     if not skill.is_file():
         raise ValueError(f'Cannot find the onebuild skill: {skill}')
     program = resolve_builder_program(data, selected, definition)
+    program.require_installed()
     name = name or 'onebuild-' + uuid.uuid4().hex[:12]
     task = (f'Execute build {build}: apply the onebuild skill at {json.dumps(str(skill.resolve()))} to the change spec '
             f'{json.dumps(str(spec.resolve()))}.\nbuilder: self\nterminal: {name}\nlog: {log_path}')

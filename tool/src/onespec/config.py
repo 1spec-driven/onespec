@@ -7,13 +7,14 @@ import shutil
 import subprocess
 import sys
 import tomllib
+from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 
 if __package__:
-    from .agents import Agent, get_agent
+    from .agents import AGENTS, Agent, get_agent
 else:
-    from agents import Agent, get_agent
+    from agents import AGENTS, Agent, get_agent
 
 _MAX_CONFIG_BYTES = 1024 * 1024
 
@@ -23,12 +24,22 @@ class Builder:
     agent: Agent
     words: tuple[str, ...]
     env: dict[str, str]
+    source: str
 
 
 @dataclass(frozen=True)
 class BuilderProgram:
-    executable: str
+    source: str
+    executable: str | None
     environment: str
+    error: str = ''
+
+    def require_installed(self) -> None:
+        if self.error:
+            raise ValueError(self.error)
+
+
+_BUILTIN_AGENTS = {name: agent for name, agent in AGENTS.items() if agent.program is not None}
 
 
 def config_path(home: Path | None = None) -> Path:
@@ -185,9 +196,23 @@ def read_builder(name: str, entry: object, location: Path) -> Builder:
         if permissions is not None and (permissions != 'codex' or agent_name != 'codex'):
             raise ValueError('permissions = "codex" requires agent = "codex"; otherwise omit permissions')
         words = agent.build_command(_optional_string(entry, 'model'), _optional_string(entry, 'effort'))
-        return Builder(agent, (*words, *args), env)
+        return Builder(agent, (*words, *args), env, str(location))
     except ValueError as error:
         raise ValueError(f'Invalid builders.{name} in {location}: {error}') from error
+
+
+def unknown_builder(name: str, names: Iterable[str], location: Path) -> ValueError:
+    available = ', '.join(sorted({*names, 'self'}))
+    return ValueError(f'Unknown builder {name!r} in {location}; available Builders: {available}.')
+
+
+def select_builder(name: str, configured: dict, location: Path) -> Builder:
+    if name in configured:
+        return read_builder(name, configured[name], location)
+    if name in _BUILTIN_AGENTS:
+        agent = _BUILTIN_AGENTS[name]
+        return Builder(agent, agent.build_command(None, None), {}, 'built-in')
+    raise unknown_builder(name, _BUILTIN_AGENTS.keys() | configured.keys(), location)
 
 
 def launcher_words(template: str) -> list[str]:
@@ -208,39 +233,35 @@ def resolve_builder_program(data: dict, name: str, builder: Builder) -> BuilderP
     if template is None:
         path = builder.env.get('PATH')
         executable = shutil.which(program) if path is None else shutil.which(program, path=path)
-        if executable is None:
-            raise ValueError(f'Builder {name}: program {program!r} is not executable on current PATH.')
-        return BuilderProgram(executable, 'current PATH')
+        error = f'Builder {name}: program {program!r} is not executable on current PATH.' if executable is None else ''
+        return BuilderProgram(builder.source, executable, 'current PATH', error)
     argv = [program if word == '{program}' else word for word in which_words(template)]
     try:
         result = subprocess.run(argv, capture_output=True, text=True, timeout=30, check=False)
     except (OSError, subprocess.TimeoutExpired) as error:
-        raise ValueError(f'Builder {name}: cannot check program {program!r} through launcher.which: {error}') from error
+        detail = f'cannot check program {program!r} through launcher.which: {error}'
+        return BuilderProgram(builder.source, None, 'launcher.which', f'Builder {name}: {detail}')
     if result.returncode:
-        raise ValueError(f'Builder {name}: launcher.which failed for program {program!r} with status {result.returncode}: {result.stderr.strip()}')
+        detail = f'launcher.which failed for program {program!r} with status {result.returncode}: {result.stderr.strip()}'
+        return BuilderProgram(builder.source, None, 'launcher.which', f'Builder {name}: {detail}')
     executable = result.stdout.strip()
     if not executable:
-        raise ValueError(f'Builder {name}: launcher.which returned no executable for program {program!r}.')
-    return BuilderProgram(executable, 'launcher.which')
+        return BuilderProgram(builder.source, None, 'launcher.which',
+                              f'Builder {name}: launcher.which returned no executable for program {program!r}.')
+    return BuilderProgram(builder.source, executable, 'launcher.which')
 
 
-def validate_system_config() -> tuple[Path, dict[str, BuilderProgram]]:
-    """Validate setup inputs before writing settings or registering jobs."""
+def list_builder_programs() -> tuple[Path, str, dict[str, BuilderProgram]]:
+    """Read and check all Builder definitions before writing settings or starting jobs."""
     location, data = read_config()
     try:
         settings = data.get('settings', {})
         validate_settings(settings, location)
-        builders = {name: read_builder(name, entry, location) for name, entry in builder_tables(data, location).items()}
+        configured = builder_tables(data, location)
+        builders = {name: select_builder(name, configured, location)
+                    for name in sorted(_BUILTIN_AGENTS.keys() | configured.keys())}
         selected = builder_settings(settings, location).get('builder', 'self')
-        if selected != 'self' and selected not in builders:
-            raise ValueError(f'Unknown builder {selected!r}')
-        if 'launcher' in data or builders:
-            launcher = data.get('launcher', {})
-            template = launcher.get('command') if isinstance(launcher, dict) else None
-            if not isinstance(template, str) or not template.strip():
-                raise ValueError('Missing launcher.command')
-            launcher_words(template)
-        return location, {name: resolve_builder_program(data, name, builder) for name, builder in builders.items()}
+        return location, selected, {name: resolve_builder_program(data, name, builder) for name, builder in builders.items()}
     except ValueError as error:
         raise ValueError(f'Invalid OneSpec config {location}: {error}') from error
 

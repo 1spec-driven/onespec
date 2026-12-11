@@ -36,7 +36,7 @@ from onespec.compare import (
     compare_builders,
     compare_difficulty,
 )
-from onespec.config import project_aliases, validate_system_config
+from onespec.config import list_builder_programs, project_aliases, unknown_builder
 from onespec.costs import build_cost, load_prices, prices_digest, stale_price_notices
 from onespec.dispatch import build_log_path
 from onespec.dispatch import main as dispatch_main
@@ -294,11 +294,25 @@ def runs(
         print("\t".join(run.row()))
 
 
-def _report_system_config() -> None:
-    location, builders = validate_system_config()
-    print(f'System config valid: {location}; {len(builders)} Builders resolved.')
+def _report_system_config(*, require_selected: bool = True) -> None:
+    location, selected, builders = list_builder_programs()
     for name, program in builders.items():
-        print(f'Builder {name}: {program.executable} (checked {program.environment})')
+        status = f'installed {program.executable}' if program.executable else 'not installed'
+        print(f'Builder {name} ({program.source}): {status} (checked {program.environment})')
+    if require_selected and selected != 'self':
+        if selected not in builders:
+            raise unknown_builder(selected, builders, location)
+        builders[selected].require_installed()
+
+
+@app.command
+def builders() -> None:
+    """List built-in and configured Builders and check their programs."""
+    try:
+        _report_system_config(require_selected=False)
+    except (ValueError, OSError) as error:
+        print(f'onespec builders: {error}', file=sys.stderr)
+        raise SystemExit(1)
 
 
 @app.command(name="setup")
