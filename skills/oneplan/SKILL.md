@@ -91,20 +91,22 @@ are a visible configuration error; do not silently choose one.
 - `review: always | on-demand | never`, default `on-demand`: run the maintainability checklist
   on every review, only when requested, or never by default. An explicit `/oneplan review`
   forces it once regardless of the other settings.
-- `builder: self | <builder-table name>`, default `self`: select who executes `onebuild`.
+- `builder: self | <Builder name>`, default `self`: select who executes `onebuild`.
   OnePlan reads settings but does not dispatch a Builder.
 
 The retired `build_logs` setting is an error. Builder logs live in the OneSpec log directory.
 
 Use `builder: <name>` as the invocation override. OneBuild passes it as `onespec dispatch --builder <name>`.
 
-Read TOML from `$ONESPEC_CONFIG` when set. Otherwise read `onespec/config.toml` under the
+Configuration is optional. Read overrides from `$ONESPEC_CONFIG` when set. Otherwise read `onespec/config.toml` under the
 platform's standard user config directory: macOS `~/Library/Application Support`, Linux
-`$XDG_CONFIG_HOME` or `~/.config`, Windows `%APPDATA%`. Settings live in `[settings]`;
-`[builders.<name>]` names an `agent` (`claude`, `codex`, `muse`, `grok` or `cursor`). Omit
-`model` or `effort` to use the agent's defaults. Cursor requires a model when setting effort.
+`$XDG_CONFIG_HOME` or `~/.config`, Windows `%APPDATA%`. Settings live in `[settings]`.
+The built-in Builders are `claude`, `codex`, `muse`, `grok` and `cursor`. Use `onespec builders`
+to see every Builder's source and installation status, including the executable path when found.
+A same-named `[builders.<name>]` table replaces the whole built-in Builder. Each table names its
+`agent`. Omit `model` or `effort` to use the agent's defaults. Cursor requires a model when setting effort.
 Use an `args` array for additional arguments and an `env` table for Builder environment variables.
-The Builder's `command` field is retired. `[launcher]` still supplies its `command` template.
+The Builder's `command` field is retired.
 Dispatch starts Claude, Codex, Grok and Muse without approval prompts or an agent sandbox.
 It reports `permissions: unrestricted (no prompts, no sandbox)` for those Builders. Cursor
 runs with its own permissions. Existing Codex Builder tables may keep `permissions = "codex"`
@@ -115,16 +117,22 @@ template with `{prompt}` once as a separate argument, for example
 instructions, skills and permissions. The retired `model` setting is a visible error naming
 `command`. Setup and dispatch validate the template before starting work. The reviewer has a
 30-minute timeout and a 1 MiB output limit; a failed command is a visible error.
-Optional `[launcher] wait` observes a dispatched terminal using `{name}` once as a separate argument.
-Optional `[launcher] close` closes it after review, also using `{name}` once as a separate argument.
-Optional `[launcher] which` checks Builder programs in the launcher's environment, with `{program}`
-once as a separate argument (for example `hc exec which {program}`). Setup and dispatch report
-that environment; a failed or empty lookup stops before starting a Builder. Without it, they
-check the current `PATH` and report that fallback.
+Each `[launcher]` entry replaces its own template. The defaults use programs on `PATH`.
+
+- `command` uses `onespec launch hc --name {name} --cwd {cwd} {builder_command} {task}`.
+- `wait` uses `hc wait {name}`.
+- `close` uses `hc kill {name}`.
+- `which` uses `hc exec which {program}`. With no `hc` program and no `which` override, check the current `PATH`.
+
+The default launch requires `hc ls` to succeed within ten seconds. If it fails, install `hc`,
+configure `[launcher]`, or use `builder: self`. Dispatch requires the selected Builder to be installed.
 Templates name a program first and run without a shell. Invalid templates fail before any command starts.
 A missing default file supplies defaults. An explicitly selected missing file, unreadable or
 invalid TOML, an unsupported review value or a malformed selected Builder is a visible error.
 Read and validate the needed configuration before starting any Builder.
+
+The package ships model prices with a source and date for each entry. A `[prices."<model>"]`
+table replaces that model's entire entry.
 
 
 ## Author checkpoint

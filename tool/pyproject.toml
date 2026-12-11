@@ -1,6 +1,6 @@
 [project]
 name = "onespec"
-version = "0.8.0"
+version = "0.8.1"
 description = "Build the published OneSpec skills and Claude Code plugin marketplace"
 readme = "README.md"
 requires-python = ">=3.13"
