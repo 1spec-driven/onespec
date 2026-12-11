@@ -1,7 +1,7 @@
 """Describe each coding agent's command and session logs."""
 
 import json
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -20,44 +20,39 @@ class LaunchIdentity:
                            'effort': self.effort, 'started_at': datetime.now(UTC).isoformat()})
 
 
-@dataclass(frozen=True)
-class Command:
-    program: str
-    model_flag: str
-    effort_flag: str | None = None
-    effort_prefix: str = ''
-    identify: Callable[[Sequence[str], Path | None], LaunchIdentity] | None = None
+class Agent:
+    name: str
+    program: str | None = None
+    model_flag = '--model'
+    effort_flag = '--reasoning-effort'
+    effort_prefix = ''
     unattended_args: tuple[str, ...] = ()
     permission_flags: tuple[str, ...] = ()
-
-    def build(self, model: str | None, effort: str | None) -> tuple[str, ...]:
-        if effort is not None and self.effort_flag is None:
-            if model is None:
-                raise ValueError('effort requires a model for this agent')
-            model = f'{model}[effort={effort}]'
-        words = [self.program]
-        if model is not None:
-            words.extend((self.model_flag, model))
-        if effort is not None and self.effort_flag is not None:
-            words.extend((self.effort_flag, self.effort_prefix + effort))
-        return tuple(words)
-
-
-@dataclass(frozen=True)
-class Sessions:
-    directory: str
+    directory: str | None = None
     pattern: str
-    assistant_text: Callable[[dict], str | None] | None = None
     archived_directory: str | None = None
     compressed_pattern: str | None = None
     activity_pattern: str | None = None
 
-    def read_assistant(self, record: dict) -> str | None:
-        if self.assistant_text is None:
-            return None
-        return self.assistant_text(record)
+    def build_command(self, model: str | None, effort: str | None) -> tuple[str, ...]:
+        if self.program is None:
+            raise ValueError(f'agent {self.name!r} cannot launch a Builder')
+        words = [self.program]
+        if model is not None:
+            words.extend((self.model_flag, model))
+        if effort is not None:
+            words.extend((self.effort_flag, self.effort_prefix + effort))
+        return tuple(words)
 
-    def sources(self, home: Path) -> Iterator[tuple[Path, str]]:
+    def identify_launch(self, words: Sequence[str], settings_path: Path | None = None) -> LaunchIdentity | None:
+        return None
+
+    def read_assistant(self, record: dict) -> str | None:
+        return None
+
+    def assistant_sources(self, home: Path) -> Iterator[tuple[Path, str]]:
+        if self.directory is None:
+            return
         directories = (self.directory, self.archived_directory)
         patterns = (self.pattern, self.compressed_pattern)
         for directory in directories:
@@ -73,13 +68,6 @@ class Sessions:
         return (home / self.directory).rglob(self.activity_pattern or self.pattern)
 
 
-@dataclass(frozen=True)
-class Agent:
-    name: str
-    command: Command | None = None
-    sessions: Sessions | None = None
-
-
 def text_content(content: object) -> str:
     if isinstance(content, str):
         return content
@@ -87,34 +75,6 @@ def text_content(content: object) -> str:
         return '\n'.join(value for part in content if isinstance(part, dict)
                          for value in [part.get('text', part.get('input_text', ''))] if isinstance(value, str))
     return ''
-
-
-def _claude_text(record: dict) -> str | None:
-    if record.get('type') == 'assistant':
-        return text_content(record.get('message', {}).get('content'))
-    return None
-
-
-def _codex_text(record: dict) -> str | None:
-    payload = record.get('payload', {})
-    if (record.get('type') == 'response_item' and payload.get('type') == 'message'
-            and payload.get('role') == 'assistant' and payload.get('channel') != 'analysis'):
-        return text_content(payload.get('content'))
-    return None
-
-
-def _muse_text(record: dict) -> str | None:
-    payload = record.get('payload', {})
-    event = payload.get('event', {})
-    if payload.get('kind') == 'run' and event.get('kind') == 'assistant_message_committed':
-        return event.get('text')
-    return None
-
-
-def _grok_text(record: dict) -> str | None:
-    if record.get('type') == 'assistant':
-        return text_content(record.get('content'))
-    return None
 
 
 def _flag_value(words: Sequence[str], *flags: str) -> str | None:
@@ -155,31 +115,102 @@ def resolve_muse_effort(words: Sequence[str], settings_path: Path | None = None)
     return model, 'unknown'
 
 
-def _identify_muse(words: Sequence[str], settings_path: Path | None) -> LaunchIdentity:
-    model, effort = resolve_muse_effort(words, settings_path)
-    return LaunchIdentity('muse', model, effort)
+class Claude(Agent):
+    name = 'claude'
+    program = 'claude'
+    effort_flag = '--effort'
+    unattended_args = ('--dangerously-skip-permissions',)
+    permission_flags = ('--dangerously-skip-permissions', '--permission-mode')
+    directory = '.claude/projects'
+    pattern = '*.jsonl'
+
+    def read_assistant(self, record: dict) -> str | None:
+        if record.get('type') == 'assistant':
+            return text_content(record.get('message', {}).get('content'))
+        return None
 
 
-AGENTS = {agent.name: agent for agent in (
-    Agent('claude', Command('claude', '--model', '--effort', unattended_args=('--dangerously-skip-permissions',),
-                            permission_flags=('--dangerously-skip-permissions', '--permission-mode')),
-          sessions=Sessions('.claude/projects', '*.jsonl', _claude_text)),
-    Agent('codex', Command('codex', '-m', '-c', 'model_reasoning_effort=',
-                           unattended_args=('--dangerously-bypass-approvals-and-sandbox',),
-                           permission_flags=('-a', '--ask-for-approval', '-s', '--sandbox',
-                                             '--dangerously-bypass-approvals-and-sandbox')),
-          sessions=Sessions('.codex/sessions', 'rollout-*.jsonl', _codex_text,
-                            archived_directory='.codex/archived_sessions', compressed_pattern='rollout-*.jsonl.zst',
-                            activity_pattern='rollout-*.jsonl*')),
-    Agent('muse', Command('muse', '--model', '--reasoning-effort', identify=_identify_muse, unattended_args=('--yolo',),
-                          permission_flags=('--approval-mode', '--yolo', '--disable-approval', '--disable-sandbox')),
-          sessions=Sessions('.local/share/muse/sessions', 'session.jsonl', _muse_text)),
-    Agent('grok', Command('grok', '-m', '--reasoning-effort', unattended_args=('--sandbox', 'off', '--always-approve'),
-                          permission_flags=('--sandbox', '--always-approve', '--permission-mode')),
-          sessions=Sessions('.grok/sessions', 'chat_history.jsonl', _grok_text, activity_pattern='usage.json')),
-    Agent('cursor', Command('cursor-agent', '--model')),
-    Agent('opencode', sessions=Sessions('.local/share/opencode', 'opencode.db')),
-)}
+class Codex(Agent):
+    name = 'codex'
+    program = 'codex'
+    model_flag = '-m'
+    effort_flag = '-c'
+    effort_prefix = 'model_reasoning_effort='
+    unattended_args = ('--dangerously-bypass-approvals-and-sandbox',)
+    permission_flags = ('-a', '--ask-for-approval', '-s', '--sandbox', '--dangerously-bypass-approvals-and-sandbox')
+    directory = '.codex/sessions'
+    pattern = 'rollout-*.jsonl'
+    archived_directory = '.codex/archived_sessions'
+    compressed_pattern = 'rollout-*.jsonl.zst'
+    activity_pattern = 'rollout-*.jsonl*'
+
+    def read_assistant(self, record: dict) -> str | None:
+        payload = record.get('payload', {})
+        if (record.get('type') == 'response_item' and payload.get('type') == 'message'
+                and payload.get('role') == 'assistant' and payload.get('channel') != 'analysis'):
+            return text_content(payload.get('content'))
+        return None
+
+
+class Muse(Agent):
+    name = 'muse'
+    program = 'muse'
+    unattended_args = ('--yolo',)
+    permission_flags = ('--approval-mode', '--yolo', '--disable-approval', '--disable-sandbox')
+    directory = '.local/share/muse/sessions'
+    pattern = 'session.jsonl'
+
+    def identify_launch(self, words: Sequence[str], settings_path: Path | None = None) -> LaunchIdentity:
+        model, effort = resolve_muse_effort(words, settings_path)
+        return LaunchIdentity(self.name, model, effort)
+
+    def read_assistant(self, record: dict) -> str | None:
+        payload = record.get('payload', {})
+        event = payload.get('event', {})
+        if payload.get('kind') == 'run' and event.get('kind') == 'assistant_message_committed':
+            return event.get('text')
+        return None
+
+
+class Grok(Agent):
+    name = 'grok'
+    program = 'grok'
+    model_flag = '-m'
+    unattended_args = ('--sandbox', 'off', '--always-approve')
+    permission_flags = ('--sandbox', '--always-approve', '--permission-mode')
+    directory = '.grok/sessions'
+    pattern = 'chat_history.jsonl'
+    activity_pattern = 'usage.json'
+
+    def read_assistant(self, record: dict) -> str | None:
+        if record.get('type') == 'assistant':
+            return text_content(record.get('content'))
+        return None
+
+
+class Cursor(Agent):
+    name = 'cursor'
+    program = 'cursor-agent'
+
+    def build_command(self, model: str | None, effort: str | None) -> tuple[str, ...]:
+        if effort is not None:
+            if model is None:
+                raise ValueError('effort requires a model for this agent')
+            model = f'{model}[effort={effort}]'
+        return super().build_command(model, None)
+
+
+class OpenCode(Agent):
+    name = 'opencode'
+    program = None
+    directory = '.local/share/opencode'
+    pattern = 'opencode.db'
+
+    def assistant_sources(self, home: Path) -> Iterator[tuple[Path, str]]:
+        return iter(())
+
+
+AGENTS = {agent.name: agent for agent in (Claude(), Codex(), Muse(), Grok(), Cursor(), OpenCode())}
 
 
 def get_agent(name: str) -> Agent:
@@ -189,8 +220,8 @@ def get_agent(name: str) -> Agent:
         raise ValueError(f'Unknown agent {name!r}; known agents: {", ".join(sorted(AGENTS))}.') from None
 
 
-def get_sessions(name: str) -> Sessions:
-    sessions = get_agent(name).sessions
-    if sessions is None:
+def get_sessions(name: str) -> Agent:
+    agent = get_agent(name)
+    if agent.directory is None:
         raise ValueError(f'Agent {name!r} has no session logs.')
-    return sessions
+    return agent

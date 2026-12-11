@@ -250,10 +250,7 @@ def _git_builds(segment: Segment) -> list[tuple[float, str]]:
 def agent_log_paths(home: Path) -> Iterator[tuple[str, Path]]:
     count = 0
     for agent in AGENTS.values():
-        sessions = agent.sessions
-        if sessions is None or sessions.assistant_text is None:
-            continue
-        for root, pattern in sessions.sources(home):
+        for root, pattern in agent.assistant_sources(home):
             paths = []
             for path in root.rglob(pattern):
                 count += 1

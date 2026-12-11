@@ -202,10 +202,8 @@ def launch(spec: Path, *, skill: Path, builder: str | None = None, executor: str
     if selected not in table:
         raise ValueError(f'Unknown builder {selected!r} in {location}; configure builders.{selected}.agent.')
     definition = read_builder(selected, table[selected], location)
-    command = definition.agent.command
-    identify = command.identify if command else None
-    identity = identify(definition.words, muse_settings) if identify else None
-    unattended = command.unattended_args if command else ()
+    identity = definition.agent.identify_launch(definition.words, muse_settings)
+    unattended = definition.agent.unattended_args
     permissions = 'unrestricted (no prompts, no sandbox)' if unattended else 'Builder runs with its own permissions'
     launcher = data.get('launcher', {})
     template = launcher.get('command') if isinstance(launcher, dict) else None

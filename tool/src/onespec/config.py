@@ -167,13 +167,13 @@ def read_builder(name: str, entry: object, location: Path) -> Builder:
         if agent_name is None:
             raise ValueError('agent is required')
         agent = get_agent(agent_name)
-        if agent.command is None:
+        if agent.program is None:
             raise ValueError(f'agent {agent_name!r} cannot launch a Builder')
         args = entry.get('args', [])
         if not isinstance(args, list) or any(not isinstance(arg, str) or '\0' in arg for arg in args):
             raise ValueError('args must be an array of strings')
         for arg in args:
-            if arg.partition('=')[0] in agent.command.permission_flags:
+            if arg.partition('=')[0] in agent.permission_flags:
                 raise ValueError(f'args contains {arg!r}; dispatch sets approval and sandbox flags itself')
         env = entry.get('env', {})
         if not isinstance(env, dict) or any(
@@ -184,7 +184,7 @@ def read_builder(name: str, entry: object, location: Path) -> Builder:
         permissions = entry.get('permissions')
         if permissions is not None and (permissions != 'codex' or agent_name != 'codex'):
             raise ValueError('permissions = "codex" requires agent = "codex"; otherwise omit permissions')
-        words = agent.command.build(_optional_string(entry, 'model'), _optional_string(entry, 'effort'))
+        words = agent.build_command(_optional_string(entry, 'model'), _optional_string(entry, 'effort'))
         return Builder(agent, (*words, *args), env)
     except ValueError as error:
         raise ValueError(f'Invalid builders.{name} in {location}: {error}') from error
