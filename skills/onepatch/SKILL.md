@@ -33,7 +33,9 @@ Say which one this is. A **fix** repairs a defect and runs the full test-fail-fi
 
 CI input defaults to PR delivery; anything else defaults to the working tree. The author may override either way.
 
-Work starts in a clean tree unless the author says to add to dirty work. PR delivery works in its own worktree; see [pr.md](pr.md). Working-tree delivery ends uncommitted, with a proposed commit message under the rules below.
+Work starts in a clean tree unless the author says to add to dirty work. PR delivery works in its own worktree.
+See [pr.md](pr.md). Working-tree delivery ends uncommitted with a proposed commit message. Quick fix uses
+working-tree delivery.
 
 ## Diagnose
 
@@ -56,14 +58,16 @@ Ask with the agent's question tool where it has one; otherwise ask in prose.
 
 ## Fix
 
-Run test-fail-fix-reflect strictly:
+For a full fix, run test-fail-fix-reflect. A change uses the same verification steps and omits reflection.
 
-1. Write a test reproducing the defect. Run it and confirm it fails. A change starts here instead with the new behavior's test, or with the existing tests where they cover it.
-2. Implement the remedy. Run the test and confirm it passes.
-3. Run the full test suite to check for regressions.
-4. Reflect: why wasn't this caught earlier? Name the spec or process change that would have caught this kind of problem.
+1. Run an existing test that covers the behavior as the failing control. Add a case when coverage is missing.
+2. Implement the remedy and run the focused tests and required project gates.
+3. Run the full suite and applicable acceptance on the final state. In PR delivery, use the PR checks for
+   verification they already run. A project rule requiring green commits still applies.
+4. Reflect on why the defect escaped and name the spec or process change that would have caught it.
 
-A quick fix implements directly, runs the directly related existing tests, and writes no new test and no reflect.
+A quick fix implements the remedy, runs related existing checks and applicable project gates, and leaves the
+changes uncommitted. Report the checks you ran and which behavior remains untested.
 
 When the fix repairs a defect a build introduced and the defective build's change spec tracks
 goals, append an `onespec-fix` line with `onespec report` and use `onespec report --help` for its keys.
@@ -76,7 +80,11 @@ traces to no single patch.
 
 The same patch checks as `onebuild` apply to everything landed here:
 
-2. **Verify** the patch demonstrates its planned change: where test-coverable, its test fails before the patch and passes after. The full test suite must be green — the project must be clean for a patch to commit. Green is necessary but not sufficient: if the patch claims a live or external effect (a provider calls us, a platform capability enabled, a credential provisioned), verify by observing that real effect — a synthetic stand-in proves the handler, not the claim. This holds equally when the patch depends on anything the repository does not control, for example another tool's logs or an API's responses: verify against the real thing in this patch. Build each fixture from a sample captured on the path the claim covers, such as a dispatched session or a project in a repository subdirectory. Judge against the planned claim, not a narrowed post-hoc claim. If the real effect cannot be observed as true (never attempted, inconclusive, or denied), stop before commit — missing proof is a block, not a skip.
+2. **Verify** the patch's invariant. Run its focused tests and the project's required gates before delivery.
+   For testable behavior, use an existing test that fails before the patch and passes after. Add a case
+   when coverage is missing. A live claim needs an observation of the actual external effect. Build fixtures
+   from a sample captured on the path the claim covers, such as a dispatched session or a project in a
+   repository subdirectory. Reuse live evidence while the checked inputs are unchanged.
 3. **Pre-commit checks**:
    - Confirm the worktree contains only the intended patch scope.
    - Every changed line traces to the patch's stated invariant or to machinery that invariant requires (imports, type plumbing, test setup). A line that traces to neither belongs to another patch: move it out, or report it to the author before committing.
