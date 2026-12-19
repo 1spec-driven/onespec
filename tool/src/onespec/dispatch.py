@@ -21,6 +21,7 @@ if __package__:
     from .build_sections import (
         BUILD_ID,
         PATCH_TAG,
+        BuildSection,
         build_sections,
         is_redo,
         patch_pattern,
@@ -48,6 +49,7 @@ else:
     from build_sections import (
         BUILD_ID,
         PATCH_TAG,
+        BuildSection,
         build_sections,
         is_redo,
         patch_pattern,
@@ -152,12 +154,24 @@ def build_log_path(cwd: Path, build: str, redo: int = 0, *, archive: Path | None
     return project_log_folder(directory, main_checkout(cwd)) / filename
 
 
-def _build_id(spec: Path) -> str:
-    planned = [section.build for section in build_sections(_text(spec), spec)
-               if re.match(r'planned,\s*(?:approved|awaiting author checkpoint)\b', section.status or '')]
-    if len(planned) != 1:
-        raise ValueError(f'Change spec must identify exactly one planned build: {spec}')
-    return planned[0]
+def _approved_build(text: str, spec: Path) -> BuildSection:
+    approved = [section for section in build_sections(text, spec)
+                if re.match(r'planned,[ \t]*approved(?:[ \t]|$)', section.status or '')]
+    if len(approved) != 1:
+        raise ValueError(f'{spec} must identify exactly one planned, approved build. '
+                         'Approve and commit the plan before dispatch.')
+    return approved[0]
+
+
+def _committed_spec(spec: Path) -> str:
+    spec = spec.resolve()
+    result = subprocess.run(['git', '-C', str(spec.parent), 'cat-file', 'blob', f'HEAD:./{spec.name}'],
+                            capture_output=True, timeout=30, check=False)
+    if result.returncode:
+        raise ValueError(result.stderr.decode('utf-8', errors='replace').strip())
+    if len(result.stdout) > _MAX_INPUT_BYTES:
+        raise ValueError(f'Committed OneSpec input exceeds 1 MiB: {spec}')
+    return result.stdout.decode('utf-8')
 
 
 def _record_launch(archive: Path, terminal: str, identity: LaunchIdentity) -> None:
@@ -193,10 +207,17 @@ def launch(spec: Path, *, skill: Path, builder: str | None = None, executor: str
     if executor is not None:
         raise ValueError('Retired executor: invocation override; use builder: (or --builder instead of --executor).')
     cwd = Path.cwd() if cwd is None else cwd
-    build = _build_id(spec)
+    plan = _approved_build(_text(spec).replace('\r\n', '\n'), spec)
+    build = plan.build
     items = [f'{spec}:{line}: {action}' for line, action in open_items(spec, dispatch=build)]
     if items:
         raise ValueError('Open author items block dispatch:\n' + '\n'.join(items))
+    try:
+        committed = _approved_build(_committed_spec(spec).replace('\r\n', '\n'), spec)
+    except (OSError, subprocess.TimeoutExpired, ValueError) as error:
+        raise ValueError(f'Cannot verify {build} at HEAD in {spec}; commit the approval before dispatch. {error}') from error
+    if plan != committed:
+        raise ValueError(f'{build} differs from HEAD in {spec}; commit the approval and any plan changes before dispatch.')
     location, data = read_config(config)
     settings = {'review': 'on-demand', 'builder': 'self'}
     configured = data.get('settings', {})

@@ -25,6 +25,7 @@ class BuildSection:
     build: str
     body: str
     status: str | None
+    heading: str
 
 
 def heading(line: str) -> tuple[int, str | None] | None:
@@ -55,7 +56,7 @@ def markdown_lines(lines: Iterable[str], source: Path) -> Iterator[tuple[int, st
 
 def build_sections(text: str, source: Path) -> list[BuildSection]:
     result = []
-    current: tuple[str, int, int] | None = None
+    current: tuple[str, int, int, str] | None = None
     status = None
     position = 0
     for _, line, outside in markdown_lines(text.splitlines(keepends=True), source):
@@ -63,16 +64,16 @@ def build_sections(text: str, source: Path) -> list[BuildSection]:
             if found := heading(line):
                 level, build = found
                 if current is not None and (level <= current[1] or build is not None):
-                    result.append(BuildSection(current[0], text[current[2]:position], status))
+                    result.append(BuildSection(current[0], text[current[2]:position], status, current[3]))
                     current = None
                     status = None
                 if build is not None:
-                    current = (build, level, position + len(line))
+                    current = (build, level, position + len(line), line)
             elif current is not None and status is None and line.startswith('Status:'):
                 status = line.removeprefix('Status:').strip()
         position += len(line)
     if current is not None:
-        result.append(BuildSection(current[0], text[current[2]:], status))
+        result.append(BuildSection(current[0], text[current[2]:], status, current[3]))
     return result
 
 
