@@ -1,6 +1,7 @@
 """Confirm builder startup and answer known trust dialogs in the chosen checkout."""
 
 import json
+import re
 import shutil
 import subprocess
 import time
@@ -10,6 +11,7 @@ from pathlib import Path
 
 _START_TIMEOUT = 20.0
 _TASK_PREFIX_CHARS = 64
+_ASSIGNMENT = re.compile(r'[A-Za-z_][A-Za-z0-9_]*=')
 
 
 @dataclass(frozen=True)
@@ -51,6 +53,16 @@ def _object(raw: str, name: str) -> dict:
         raise RuntimeError(f'Cannot read hc response for terminal {name}; inspect it with hc read {name}. The terminal is left running; the task was not resent.') from error
 
 
+def _program_index(command: Sequence[str]) -> int:
+    """Index of the agent program, after a leading `env` and its KEY=value words."""
+    if not command or Path(command[0]).name != 'env':
+        return 0
+    at = 1
+    while at < len(command) and _ASSIGNMENT.match(command[at]):
+        at += 1
+    return at
+
+
 def launch_hc(name: str, cwd: Path, builder: Sequence[str], task: str, *, timeout: float = _START_TIMEOUT) -> None:
     """Start once, answer a matching trust dialog once, and observe task delivery."""
     if not builder or not task.strip():
@@ -58,10 +70,11 @@ def launch_hc(name: str, cwd: Path, builder: Sequence[str], task: str, *, timeou
     binary = shutil.which('hc')
     if binary is None:
         raise RuntimeError(f'hc is not executable on PATH; terminal {name} was not started.')
-    program = Path(builder[0]).name.removesuffix('.exe')
     command = list(builder)
+    at = _program_index(command)
+    program = Path(command[at]).name.removesuffix('.exe') if at < len(command) else ''
     if program == 'codex' and '--no-daemon' not in command:
-        command.insert(1, '--no-daemon')
+        command.insert(at + 1, '--no-daemon')
     prefix = ' '.join(task.split())[:_TASK_PREFIX_CHARS]
     deadline = time.monotonic() + timeout
     _call(binary, ['run', '--bg', '--name', name, '--cwd', str(cwd), *command, task], name, deadline)
