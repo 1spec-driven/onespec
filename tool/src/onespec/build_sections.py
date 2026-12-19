@@ -3,6 +3,7 @@
 import re
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
+from functools import cache
 from pathlib import Path
 
 BUILD_ID = r'[A-Z]{1,4}[0-9]+'
@@ -21,11 +22,41 @@ def patch_pattern(build: str) -> str:
 
 
 @dataclass(frozen=True)
+class PatchLine:
+    """One planned patch as its build record lists it."""
+
+    id: str
+    subject: str  # The commit subject the line plans: ID, goal tag, separator and title, bold and code marks removed.
+    title: str
+    goals: dict[int, int]  # Points per goal number from the goal tag; empty when the line has none.
+    checked: bool | None  # None when the line has no checkbox.
+
+
+@dataclass(frozen=True)
 class BuildSection:
     build: str
     body: str
     status: str | None
     heading: str
+    patches: tuple[PatchLine, ...] = ()
+
+
+@cache
+def _patch_line(build: str) -> re.Pattern[str]:
+    """Match a planned patch as a plan lists it: a `-`, `*` or `+` bullet, an optional checkbox, the ID
+    in bold or code, an optional goal tag, then a colon or dash."""
+    return re.compile(r'^\s*[-*+]\s+(?:\[([ xX])\]\s+)?((?:\*\*|`)?(' + re.escape(build) + r'\.[0-9]+)(?:\*\*|`)?'
+                      r'(?: (' + GOAL_TAG + r'))?(?:\*\*|`)?\s*(?::|[—–-]\s))(.*)$')
+
+
+def _patch(line: str, build: str) -> PatchLine | None:
+    match = _patch_line(build).match(line.rstrip('\r\n'))
+    if match is None:
+        return None
+    box, head, patch, tag, rest = match.groups()
+    goals = {int(goal): int(points) for goal, points in re.findall(r'G([0-9]+)\+([0-9]+)', tag or '')}
+    return PatchLine(patch, (head.replace('**', '').replace('`', '') + rest).rstrip(), rest.strip(), goals,
+                     None if box is None else box != ' ')
 
 
 def heading(line: str) -> tuple[int, str | None] | None:
@@ -58,22 +89,31 @@ def build_sections(text: str, source: Path) -> list[BuildSection]:
     result = []
     current: tuple[str, int, int, str] | None = None
     status = None
+    patches: list[PatchLine] = []
     position = 0
+
+    def close(end: int) -> None:
+        result.append(BuildSection(current[0], text[current[2]:end], status, current[3], tuple(patches)))
+
     for _, line, outside in markdown_lines(text.splitlines(keepends=True), source):
         if outside:
             if found := heading(line):
                 level, build = found
                 if current is not None and (level <= current[1] or build is not None):
-                    result.append(BuildSection(current[0], text[current[2]:position], status, current[3]))
+                    close(position)
                     current = None
                     status = None
+                    patches = []
                 if build is not None:
                     current = (build, level, position + len(line), line)
-            elif current is not None and status is None and line.startswith('Status:'):
-                status = line.removeprefix('Status:').strip()
+            elif current is not None:
+                if status is None and line.startswith('Status:'):
+                    status = line.removeprefix('Status:').strip()
+                elif patch := _patch(line, current[0]):
+                    patches.append(patch)
         position += len(line)
     if current is not None:
-        result.append(BuildSection(current[0], text[current[2]:], status, current[3]))
+        close(len(text))
     return result
 
 

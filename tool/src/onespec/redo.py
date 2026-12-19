@@ -15,7 +15,6 @@ from onespec.metrics import (
     first_patch_commit,
     git,
     is_ancestor,
-    patch_line_pattern,
     planned,
 )
 
@@ -75,9 +74,9 @@ def start_redo(cwd: Path, build: str, *, builder: str, reason: str, archive: Pat
     base = _redo_base(root, build, build_base(root, build), base)
     patches, spec_name, status = planned(root, build, ref=base)
     plan = git(root, 'show', f'{base}:{spec_name}') if spec_name else ''
-    section = find_build_section(plan, build, root / spec_name).body if spec_name else ''
-    checks = [box for box, _patch in re.findall(r'(?m)^\s*-\s+\[([ xX])\]\s+' + patch_line_pattern(build), section)]
-    if not patches or len(checks) != len(patches) or any(check != ' ' for check in checks) or not (status or '').startswith('planned, approved'):
+    lines = find_build_section(plan, build, root / spec_name).patches if spec_name else ()
+    checks = [line.checked for line in lines if line.checked is not None]
+    if not patches or len(checks) != len(patches) or any(checks) or not (status or '').startswith('planned, approved'):
         where = f'at --base {base[:8]}' if requested_base else 'before its first patch'
         raise ValueError(f'Cannot redo {build}: the approved, unstarted plan was not committed {where}.')
     branches = git(root, 'for-each-ref', '--format=%(refname:short)', 'refs/heads/onespec-redo/').splitlines()

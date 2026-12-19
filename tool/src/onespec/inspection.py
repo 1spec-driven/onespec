@@ -6,9 +6,9 @@ from collections.abc import Iterator
 from pathlib import Path
 
 from onespec.build_log import log_events, started_terminals
-from onespec.build_sections import find_build_section
+from onespec.build_sections import PatchLine, find_build_section
 from onespec.dispatch import build_log_path
-from onespec.metrics import git, is_ancestor, patch_line_pattern
+from onespec.metrics import git, is_ancestor
 
 
 def _commits(root: Path, revision: str) -> Iterator[tuple[str, str]]:
@@ -18,23 +18,19 @@ def _commits(root: Path, revision: str) -> Iterator[tuple[str, str]]:
         yield commit, subject
 
 
-def _patch_report(root: Path, ref: str, plan: str, build: str) -> Iterator[str]:
+def _patch_report(root: Path, ref: str, patches: tuple[PatchLine, ...], build: str) -> Iterator[str]:
     tagged = re.compile(rf'^({re.escape(build)}\.\d+)\b')
     commits: dict[str, list[tuple[str, str]]] = defaultdict(list)
     for commit, subject in _commits(root, ref):
         if match := tagged.match(subject):
             commits[match[1]].append((commit, subject))
 
-    patch = re.compile(r'^\s*[-*+]\s+(?:\[[ xX]\]\s+)?(' + patch_line_pattern(build) + r')(.*)$')
-    for line in plan.splitlines():
-        if not (match := patch.match(line)):
-            continue
-        prefix, patch_id, title = match.groups()
-        planned = (prefix.replace('**', '').replace('`', '') + title).rstrip()
-        if not commits[patch_id]:
+    for line in patches:
+        planned = line.subject
+        if not commits[line.id]:
             yield f'missing {planned}'
             continue
-        candidates = commits[patch_id]
+        candidates = commits[line.id]
         index = next((i for i, (_, subject) in enumerate(candidates) if subject == planned), 0)
         commit, subject = candidates.pop(index)
         if subject == planned:
@@ -67,7 +63,8 @@ def _evidence_report(root: Path, ref: str, log: Path) -> Iterator[str]:
 
 
 def inspect_build(spec: Path, build: str, redo: int) -> list[str]:
-    plan = find_build_section(spec.read_text(encoding='utf-8'), build, spec).body
+    section = find_build_section(spec.read_text(encoding='utf-8'), build, spec)
+    plan = section.body
     root = Path(git(spec.resolve().parent, 'rev-parse', '--show-toplevel').rstrip('\n'))
     log = build_log_path(root, build, redo)
     if not redo:
@@ -78,7 +75,7 @@ def inspect_build(spec: Path, build: str, redo: int) -> list[str]:
     ref = f'refs/heads/onespec-redo/{build}-{redo}' if redo else 'HEAD'
     return [
         f'log {log}',
-        *_patch_report(root, ref, plan, build),
+        *_patch_report(root, ref, section.patches, build),
         *_evidence_report(root, ref, log),
         *(f'terminal {terminal}' for terminal in terminals),
     ]

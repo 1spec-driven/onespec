@@ -6,7 +6,7 @@ from collections.abc import Iterator, Sequence
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
-from onespec.build_sections import GOAL_TAG, PATCH_TAG, build_sections, is_redo
+from onespec.build_sections import PATCH_TAG, build_sections, is_redo
 
 _EXCLUDED_PARTS = frozenset({'vendor', 'vendors', 'node_modules', '.venv', 'dist', 'build', 'target', '__pycache__'})
 _LOCK_NAMES = frozenset({'package-lock.json', 'pnpm-lock.yaml', 'yarn.lock', 'npm-shrinkwrap.json', 'poetry.lock', 'uv.lock'})
@@ -97,21 +97,15 @@ def defined_builds(root: Path) -> set[str]:
             for section in build_sections(text, root / name)}
 
 
-def patch_line_pattern(build: str) -> str:
-    """Match a planned patch ID (group 1) as a plan lists it: bold or code around it, then a colon or dash."""
-    return (r'(?:\*\*|`)?(' + re.escape(build) + r'\.[0-9]+)(?:\*\*|`)?(?: ' + GOAL_TAG + r')?(?:\*\*|`)?\s*(?::|[—–-]\s)')
-
-
 def planned(root: Path, build: str, *, ref: str | None = None) -> tuple[list[str] | None, str | None, str | None]:
     """Read the planned patch IDs, spec path and status for a build from its change spec."""
-    patches = re.compile(r'(?m)^\s*-\s+(?:\[[ xX]\]\s+)?' + patch_line_pattern(build))
     for name, text in _specifications(root, ref=ref):
         path = root / name
         matches = [section for section in build_sections(text, path) if section.build == build]
         if matches:
-            section = matches[0].body
-            status = re.search(r'(?m)^Status:\s*(.+)$', section)
-            return sorted(set(patches.findall(section)), key=lambda p: int(p.rsplit('.', 1)[1])), name, status[1] if status else None
+            section = matches[0]
+            return (sorted({patch.id for patch in section.patches}, key=lambda p: int(p.rsplit('.', 1)[1])),
+                    name, section.status or None)
     return None, None, None
 
 
@@ -133,16 +127,10 @@ def patch_points(root: Path, build: str, *, ref: str | None = None) -> dict[str,
     """Sum each planned patch's goal-tag points from the build record."""
     if not root.exists():
         return {}
-    lines = re.compile(r'(?m)^\s*-\s+(?:\[[ xX]\]\s+)?(?:\*\*|`)?(' + re.escape(build)
-                       + r'\.\d+)(?:\*\*|`)?(?: (' + GOAL_TAG + r'))?(?:\*\*|`)?\s*(?::|[—–-]\s)')
     for name, text in _specifications(root, ref=ref):
         matches = [section for section in build_sections(text, root / name) if section.build == build]
         if matches:
-            result: dict[str, int] = {}
-            for patch, tag in lines.findall(matches[0].body):
-                if tag:
-                    result[patch] = sum(int(points) for _goal, points in re.findall(r'G([0-9]+)\+([0-9]+)', tag))
-            return result
+            return {patch.id: sum(patch.goals.values()) for patch in matches[0].patches if patch.goals}
     return {}
 
 
