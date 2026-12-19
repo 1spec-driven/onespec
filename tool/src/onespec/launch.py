@@ -18,14 +18,15 @@ _ASSIGNMENT = re.compile(r'[A-Za-z_][A-Za-z0-9_]*=')
 class _TrustDialog:
     program: str
     markers: tuple[str, ...]
-    key: str
+    keys: tuple[str, ...]
 
 
 _TRUST_DIALOGS = (
-    _TrustDialog('muse', ('Do you trust this workspace?',), 'enter'),
-    _TrustDialog('codex', ('Trust this folder?',), 'enter'),
-    _TrustDialog('grok', ('Do you trust the contents of this directory?', 'Grok Build'), 'y'),
-    _TrustDialog('cursor-agent', ('Workspace Trust Required',), 'a'),
+    _TrustDialog('claude', ('Claude Code running in Bypass Permissions mode', 'Yes, I accept'), ('down', 'enter')),
+    _TrustDialog('muse', ('Do you trust this workspace?',), ('enter',)),
+    _TrustDialog('codex', ('Trust this folder?',), ('enter',)),
+    _TrustDialog('grok', ('Do you trust the contents of this directory?', 'Grok Build'), ('y',)),
+    _TrustDialog('cursor-agent', ('Workspace Trust Required',), ('a',)),
 )
 
 
@@ -89,7 +90,8 @@ def launch_hc(name: str, cwd: Path, builder: Sequence[str], task: str, *, timeou
         dialog = next((entry for entry in _TRUST_DIALOGS
                        if entry.program == program and all(marker in screen for marker in entry.markers)), None)
         if dialog is not None and not answered:
-            _call(binary, ['keys', name, dialog.key], name, deadline)
+            for key in dialog.keys:
+                _call(binary, ['keys', name, key], name, deadline)
             answered = True
         else:
             status = terminal.get('status')
