@@ -127,6 +127,13 @@ def build_cost(rows: Sequence[Usage], prices: Mapping[str, PriceOverride]) -> di
 
 
 
+def costs_by_agent(rows: Sequence[Usage], prices: Mapping[str, PriceOverride]) -> dict[str, dict]:
+    by_agent: dict[str, list[Usage]] = {}
+    for row in rows:
+        by_agent.setdefault(row.agent, []).append(row)
+    return {agent: build_cost(by_agent[agent], prices) for agent in sorted(by_agent)}
+
+
 def prices_digest(prices: Mapping[str, PriceOverride]) -> str:
     table = {model: asdict(price) for model, price in prices.items()}
     for entry in table.values():

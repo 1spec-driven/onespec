@@ -103,6 +103,7 @@ _ARCHIVES = {
         'metrics': ('JSON', 'Patch ID lists, commit times in Unix seconds and git statistics'),
         'cost': ('JSON', 'Total and model-specific costs in USD'),
         'agent_costs': ('JSON', 'USD costs grouped by agent'),
+        'execution_agent_costs': ('JSON', 'USD costs through the last patch commit by agent'),
         'review_cost': ('JSON', 'USD costs after the last patch commit'),
         'provenance': ('JSON', 'Tool versions and price digests'),
         'complexity': ('JSON', 'Plan complexity scores'),

@@ -39,7 +39,13 @@ from onespec.compare import (
     compare_difficulty,
 )
 from onespec.config import list_builder_programs, project_aliases, unknown_builder
-from onespec.costs import build_cost, load_prices, prices_digest, stale_price_notices
+from onespec.costs import (
+    build_cost,
+    costs_by_agent,
+    load_prices,
+    prices_digest,
+    stale_price_notices,
+)
 from onespec.dispatch import build_log_path, skill_file
 from onespec.dispatch import main as dispatch_main
 from onespec.inspection import inspect_build
@@ -538,13 +544,18 @@ def _build_reports(project_alias: tuple[str, ...] = (), *, write_archive: bool =
         timestamps = [stamp(row.timestamp) for row in group.usage if row.timestamp != 'unknown']
         if metrics.get('last_commit_at') is not None:
             timestamps.append(metrics['last_commit_at'])
+        execution, review = [], []
+        last_patch = metrics.get('last_patch_at')
+        for row in group.usage:
+            if last_patch is not None and row.timestamp != 'unknown' and stamp(row.timestamp) > last_patch:
+                review.append(row)
+            else:
+                execution.append(row)
         reports.append({**group.record(), 'metrics': metrics, 'cost': build_cost(group.usage, prices),
                         'last_activity': max(timestamps, default=None),
-                        'agent_costs': {agent: build_cost([row for row in group.usage if row.agent == agent], prices)
-                                        for agent in sorted({row.agent for row in group.usage})},
-                        'review_cost': build_cost([row for row in group.usage if row.timestamp != 'unknown'
-                                                   and stamp(row.timestamp) > metrics['last_patch_at']], prices)
-                                       if metrics.get('last_patch_at') is not None else {'usd': None},
+                        'agent_costs': costs_by_agent(group.usage, prices),
+                        'execution_agent_costs': costs_by_agent(execution, prices),
+                        'review_cost': build_cost(review, prices) if last_patch is not None else {'usd': None},
                         'provenance': {'agentsview_version': version('agentsview'), 'onespec_version': version('onespec'),
                                        'price_digests': sorted({row.price_digest for row in group.usage}),
                                        'price_override_digest': prices_digest(prices)},

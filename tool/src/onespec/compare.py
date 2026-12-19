@@ -71,10 +71,22 @@ def _mean(values: list[float]) -> str:
 
 
 def _effective_cost(report: dict, subscriptions: Mapping[str, float], values: Mapping[str, dict]) -> float | None:
-    costs = report.get('agent_costs')
-    review = report.get('review_cost', {}).get('usd')
-    if not costs or review is None:
+    review = (report.get('review_cost') or {}).get('usd')
+    if review is None:
         return None
+    costs = report.get('execution_agent_costs')
+    if costs is None:
+        # Frozen reports only know the combined review amount. A common rate lets us remove it exactly.
+        costs = report.get('agent_costs')
+        if not costs:
+            return None
+        if review:
+            weights = {effective_agent_cost(agent, 1, subscriptions, values) for agent in costs}
+            amounts = [cost['usd'] for cost in costs.values()]
+            if len(weights) != 1 or None in weights or None in amounts:
+                return None
+            weight = next(iter(weights))
+            return (math.fsum(amounts) - review) * weight + review
     total = review
     for agent, cost in costs.items():
         effective = effective_agent_cost(agent, cost['usd'], subscriptions, values)
