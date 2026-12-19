@@ -501,7 +501,7 @@ def review(spec: Path, build: str, *, config: Path | None = None, cwd: Path | No
     return '\n'.join([output.rstrip('\n'), *warnings, counts]).lstrip('\n') + '\n'
 
 
-def _skill_file(directory: Path | None, roots: tuple[Path, ...], skill: str, filename: str) -> Path:
+def skill_file(directory: Path | None, roots: tuple[Path, ...], skill: str, filename: str) -> Path:
     if directory is not None:
         return directory / filename
     candidates = [root / skill / filename for root in roots]
@@ -534,7 +534,7 @@ def main(argv: tuple[str, ...] | None = None, *, prog: str | None = None, skill_
         if args.review is not None:
             if args.spec is not None:
                 parser.error('Do not pass a positional change spec with --review.')
-            checklist = _skill_file(args.skill_dir, skill_roots, 'oneplan', 'maintainability.md')
+            checklist = skill_file(args.skill_dir, skill_roots, 'oneplan', 'maintainability.md')
             print(review(Path(args.review[0]), args.review[1], config=args.config, checklist=checklist), end='')
             return
         elif args.close is not None:
@@ -549,7 +549,7 @@ def main(argv: tuple[str, ...] | None = None, *, prog: str | None = None, skill_
             if args.spec is None:
                 parser.error('Pass a change spec, --wait TERMINAL or --close TERMINAL.')
             result = launch(args.spec, builder=args.builder, executor=args.executor, config=args.config, name=args.name, redo=args.redo,
-                            skill=_skill_file(args.skill_dir, skill_roots, 'onebuild', 'SKILL.md'))
+                            skill=skill_file(args.skill_dir, skill_roots, 'onebuild', 'SKILL.md'))
     except (ValueError, RuntimeError, OSError) as error:
         print(f'onebuild: {error}', file=sys.stderr)
         raise SystemExit(1)

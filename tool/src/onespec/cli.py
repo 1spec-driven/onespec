@@ -40,7 +40,7 @@ from onespec.compare import (
 )
 from onespec.config import list_builder_programs, project_aliases, unknown_builder
 from onespec.costs import build_cost, load_prices, prices_digest, stale_price_notices
-from onespec.dispatch import build_log_path
+from onespec.dispatch import build_log_path, skill_file
 from onespec.dispatch import main as dispatch_main
 from onespec.inspection import inspect_build
 from onespec.launch import launch_hc
@@ -102,8 +102,11 @@ app.command(dispatch)
 
 @dispatch.default
 def dispatch_command(*argv: Annotated[str, cyclopts.Parameter(allow_leading_hyphen=True)]) -> None:
-    roots = (Path.cwd() / ".agents/skills", Path.home() / ".agents/skills", _build._skills_source_dir().parent / "impl/skills")
-    dispatch_main(argv, prog="onespec dispatch", skill_roots=roots)
+    dispatch_main(argv, prog="onespec dispatch", skill_roots=_skill_roots())
+
+
+def _skill_roots() -> tuple[Path, ...]:
+    return Path.cwd() / ".agents/skills", Path.home() / ".agents/skills", _build.packaged_skills_dir()
 
 
 def _require_telemetry(**_arguments: object) -> None:
@@ -242,8 +245,7 @@ def build(
         if bump_source:
             version = bump_patch_version(version)
         package_versions = _build.plan_package_versions(version, bump_source=bump_source)
-        release_files = _build.plan_release_files(output_dir, version, package_versions)
-        _build._plan_skill_files(output_dir / "skills", skills, version=version)
+        release_files = _build.plan_release_files(output_dir, version, package_versions, skills)
         with _build.removed_on_failure(output_dir):
             assemble_claude_plugin(output_dir=output_dir, skills=skills, dry_run=dry_run, version=version)
             _build.write_release_files(output_dir, release_files, dry_run=dry_run)
@@ -295,7 +297,7 @@ def runs(
         grok_dir=grok_dir,
         muse_dir=muse_dir,
         impl_dir=impl_dir if impl_dir is not None else _build._skills_source_dir().parent / "impl",
-        known_skills=set(_build.skill_names()) | set(RETIRED_SKILL_NAMES),
+        known_skills=set(_build.skill_names(_build.packaged_skills_dir())) | set(RETIRED_SKILL_NAMES),
     )
     if record is not None:
         found, record_warnings = merge_record(record, found)
@@ -418,7 +420,7 @@ def usage() -> None:
 def redo(build: str, *, builder: str, reason: str, base: str | None = None) -> None:
     """Redo an approved build in a worktree using another Builder, from --base when the plan was committed later."""
     try:
-        skill = _build._skills_source_dir().parent / 'impl/skills/onebuild/SKILL.md'
+        skill = skill_file(None, _skill_roots(), 'onebuild', 'SKILL.md')
         result = start_redo(Path.cwd(), build, builder=builder, reason=reason, archive=archive_directory(), skill=skill,
                              base=base)
     except (RuntimeError, OSError, ValueError) as error:

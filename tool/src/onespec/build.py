@@ -135,6 +135,14 @@ def load_all_skills(skills_dir: Path | None = None) -> list[Skill]:
     return [load_skill(name, base) for name in skill_names(base)]
 
 
+def packaged_skills_dir() -> Path:
+    """Use the wheel payload, or the published package tree in an editable install."""
+    packaged = Path(__file__).resolve().with_name("skills")
+    if packaged.is_dir():
+        return packaged
+    return _skills_source_dir().parent / "impl/tool/src/onespec/skills"
+
+
 def skill_names(skills_dir: Path | None = None) -> list[str]:
     base = skills_dir if skills_dir is not None else _skills_source_dir()
     return sorted(
@@ -321,7 +329,8 @@ def _published_files(root: Path) -> dict[str, bytes]:
     return files
 
 
-def plan_release_files(output_dir: Path, version: str, package_versions: list[BuiltFile]) -> list[BuiltFile]:
+def plan_release_files(output_dir: Path, version: str, package_versions: list[BuiltFile],
+                       skills: list[Skill]) -> list[BuiltFile]:
     """Stage the installable Python package and the documentation for its tag."""
     product = _skills_source_dir().parent
     tool = product / "tools/onespec"
@@ -337,6 +346,7 @@ def plan_release_files(output_dir: Path, version: str, package_versions: list[Bu
             continue
         relative = source.relative_to(tool)
         files.append(BuiltFile(output_dir / "tool" / relative, source.read_text(encoding="utf-8", newline="")))
+    files.extend(_plan_skill_files(output_dir / "tool/src/onespec/skills", skills, version=version))
     for relative in sorted(_INSTALL_DOCS):
         source = product / "impl" / relative
         text = source.read_text(encoding="utf-8")
@@ -359,7 +369,7 @@ def check_build(output_dir: Path, *, skills: list[Skill], version: str, package_
     with TemporaryDirectory(prefix="onespec-build-") as temp:
         fresh = Path(temp)
         assemble_claude_plugin(output_dir=fresh, skills=skills, version=version, quiet=True)
-        write_release_files(fresh, plan_release_files(fresh, version, package_versions), dry_run=False, quiet=True)
+        write_release_files(fresh, plan_release_files(fresh, version, package_versions, skills), dry_run=False, quiet=True)
         expected = _published_files(fresh)
     actual = _published_files(output_dir)
     return [
