@@ -241,9 +241,12 @@ def build(
                 raise SystemExit(1)
             return
         diagrams = None if no_diagrams else render_guide_diagrams()
-        bump_source = not dry_run and not no_version_bump and built_skills_differ(output_dir, skills)
+        next_version = bump_patch_version(version)
+        bump_source = not dry_run and not no_version_bump and (
+            built_skills_differ(output_dir, skills) or _build.built_skills_have_version(output_dir, skills, next_version)
+        )
         if bump_source:
-            version = bump_patch_version(version)
+            version = next_version
         package_versions = _build.plan_package_versions(version, bump_source=bump_source)
         release_files = _build.plan_release_files(output_dir, version, package_versions, skills)
         with _build.removed_on_failure(output_dir):
@@ -251,7 +254,7 @@ def build(
             _build.write_release_files(output_dir, release_files, dry_run=dry_run)
             if diagrams is not None:
                 write_guide_diagrams(output_dir, diagrams, dry_run=dry_run)
-        _build._write_files(package_versions, dry_run=dry_run)
+            _build.write_package_versions(package_versions, dry_run=dry_run)
     except (ValueError, FileNotFoundError, OSError) as e:
         print(f"onespec build: {e}", file=sys.stderr)
         raise SystemExit(1)

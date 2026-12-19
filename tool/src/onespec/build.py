@@ -8,7 +8,7 @@ import subprocess
 import sys
 import tomllib
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -179,6 +179,42 @@ def _write_files(files: list[BuiltFile], *, dry_run: bool, quiet: bool = False) 
             f.path.write_text(f.content, encoding="utf-8", newline="")
             if not quiet:
                 print(f"wrote: {f.path}")
+
+
+def write_package_versions(files: list[BuiltFile], *, dry_run: bool) -> None:
+    """Put every replacement and rollback copy on its destination filesystem before changing a manifest."""
+    if dry_run:
+        _write_files(files, dry_run=True)
+        return
+
+    with ExitStack() as stack:
+        staged = []
+        for file in files:
+            path = file.path.resolve()
+            directory = Path(stack.enter_context(TemporaryDirectory(
+                dir=path.parent, prefix=".onespec-version-", ignore_cleanup_errors=True,
+            )))
+            original = directory / "original"
+            replacement = directory / "replacement"
+            shutil.copy2(path, original)
+            replacement.write_text(file.content, encoding="utf-8", newline="")
+            shutil.copymode(original, replacement)
+            staged.append((path, original, replacement))
+
+        replaced = []
+        try:
+            for path, original, replacement in staged:
+                replacement.replace(path)
+                replaced.append((path, original))
+        except BaseException:
+            for path, original in reversed(replaced):
+                try:
+                    original.replace(path)
+                except OSError as error:
+                    print(f"onespec build: could not restore {path}: {error.strerror or error}", file=sys.stderr)
+            raise
+    for file in files:
+        print(f"wrote: {file.path}")
 
 
 @contextmanager
@@ -399,6 +435,17 @@ def bump_patch_version(declared: str) -> str:
     are edits to the workspace's pyproject.toml."""
     major, minor, patch = (int(n) for n in declared.strip().split("."))
     return f"{major}.{minor}.{patch + 1}\n"
+
+
+def built_skills_have_version(output_dir: Path, skills: list[Skill], version: str) -> bool:
+    """Recognize the output of a previous build that reached manifest replacement."""
+    try:
+        return bool(skills) and all(
+            (output_dir / "skills" / skill.name / "VERSION").read_text(encoding="utf-8") == version
+            for skill in skills
+        )
+    except FileNotFoundError:
+        return False
 
 
 def built_skills_differ(output_dir: Path, skills: list[Skill]) -> bool:
