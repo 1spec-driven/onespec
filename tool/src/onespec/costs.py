@@ -27,6 +27,7 @@ class PriceOverride:
     source: str
     as_of: str
     long_context_threshold: int | None = None
+    long_context_multiplier: float | None = None
 
     def __post_init__(self) -> None:
         if any(type(rate) not in (float, int) or not math.isfinite(rate) or rate < 0
@@ -37,6 +38,12 @@ class PriceOverride:
         date.fromisoformat(str(self.as_of))
         if self.long_context_threshold is not None and (type(self.long_context_threshold) is not int or self.long_context_threshold < 1):
             raise ValueError('long_context_threshold must be a positive token count')
+        multiplier = self.long_context_multiplier
+        if multiplier is not None and (
+            self.long_context_threshold is None
+            or type(multiplier) not in (float, int) or not math.isfinite(multiplier) or multiplier <= 0
+        ):
+            raise ValueError('long_context_multiplier must be positive and requires long_context_threshold')
 
     def price(self, row: Usage) -> float | None:
         counts = (row.input_tokens, row.cache_read_tokens, row.cache_write_tokens, row.output_tokens)
@@ -44,7 +51,10 @@ class PriceOverride:
             return None
         input_multiplier = output_multiplier = 1
         if self.long_context_threshold is not None and sum(counts[:3]) > self.long_context_threshold:
-            input_multiplier, output_multiplier = 2, 1.5
+            if self.long_context_multiplier is None:
+                input_multiplier, output_multiplier = 2, 1.5
+            else:
+                input_multiplier = output_multiplier = self.long_context_multiplier
         return (sum(count * rate for count, rate in zip(counts[:3], (self.input, self.cached_input, self.cache_write)))
                 * input_multiplier + row.output_tokens * self.output * output_multiplier) / 1_000_000
 
@@ -118,7 +128,11 @@ def build_cost(rows: Sequence[Usage], prices: Mapping[str, PriceOverride]) -> di
 
 
 def prices_digest(prices: Mapping[str, PriceOverride]) -> str:
-    encoded = json.dumps({model: asdict(price) for model, price in prices.items()}, sort_keys=True, default=str).encode()
+    table = {model: asdict(price) for model, price in prices.items()}
+    for entry in table.values():
+        if entry['long_context_multiplier'] is None:
+            del entry['long_context_multiplier']
+    encoded = json.dumps(table, sort_keys=True, default=str).encode()
     return 'sha256:' + hashlib.sha256(encoded).hexdigest()
 
 
