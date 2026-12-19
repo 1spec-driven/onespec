@@ -324,37 +324,37 @@ assessment does not certify acceptance that the review did not run.
 ## Builder dispatch
 
 OneBuild prints `OneSpec build: <ID>` at startup. Use `builder: self` to execute here (the
-default), or a Builder name to open a terminal through the configured launcher. The launched
+default), or a Builder name to open a terminal through `onespec dispatch`. The launched
 task receives the installed OneBuild path, change spec and build ID, with `builder: self`
 so it executes rather than dispatching again. The dispatching invocation reports the terminal
 name and starts a bounded background watch when supported. It says when it cannot watch;
 the next OnePlan reviews the result.
 
-For example, add this to the system TOML config:
+The built-in Builders are `claude`, `codex`, `muse`, `grok` and `cursor`. Run `onespec builders`
+to see which are installed. Claude, Codex, Grok and Muse run without approval prompts or an agent
+sandbox. Run dispatched Builders on a machine that serves as the sandbox, such as a development VM.
+The default launcher uses `hc` from `PATH`. Add a Builder table to the optional system config to
+select an agent, model or effort for a named Builder.
 
 ```toml
-[builders.muse]
-command = "muse"
-
-[launcher]
-command = "/absolute/path/to/onespec launch hc --name {name} --cwd {cwd} {builder_command} {task}"
+[builders.codex-medium]
+agent = "codex"
+effort = "medium"
 ```
 
-Each placeholder must be a separate argument and appear exactly once. Commands are split
-into arguments without a shell; the task remains one literal argument. Quote paths with
-spaces and use a wrapper script for shell expressions. The bundled `dispatch.py` helper
-requires Python 3.13 but does not require the OneSpec tool to be installed. An unknown
-builder, invalid config or missing launcher reports an error before starting anything.
-If the launcher fails or times out, inspect its output and reported terminal name before
-retrying: it may have started a terminal before failing.
+Override launcher templates individually in `[launcher]`. In the `command` template, pass
+`{name}`, `{cwd}`, `{builder_command}` and `{task}` once each as separate arguments. Commands
+run without a shell and the task stays one literal argument. Quote paths with spaces. An
+unknown Builder, invalid config or unavailable launcher reports an error before dispatch.
+If the launcher fails or times out, inspect its output and reported terminal name before retrying.
+It may have started a terminal before failing.
 
-To watch terminal completion, configure optional `[launcher] wait` with `{name}` once as a separate
-argument. Use a wait-only command: exit zero when the terminal stops, and nonzero on failure.
-`dispatch.py --wait <terminal> --seconds <n>` accepts 0–3600 seconds; without that setting the
-Planner says it is not watching. Background resumption must be available before a watch starts.
-Timeout means check again; failed waits are reported. The helper reaps only its wait process.
-When the Builder stops, the Planner reads its section and commits, relaunches on progress,
-and raises the issue with you otherwise. Relaunches have no limit; operation caps still apply.
+`onespec dispatch --wait <terminal> --seconds <n>` accepts 0–3600 seconds and uses `hc wait`
+by default. A `launcher.wait` override takes `{name}` once as a separate argument. It exits zero
+when the terminal stops and nonzero on failure. Background resumption must be available before
+a watch starts. A timeout leaves the Builder running. When the Builder stops, the Planner reads
+its log and commits, relaunches after progress, and raises a lack of progress with you. Operation
+caps apply across relaunches.
 
 The `onespec launch hc` wrapper adds `--no-daemon` to Codex when absent and answers known
 Muse, Codex, Grok and Cursor trust dialogs once in the checkout you dispatched. It confirms
@@ -370,11 +370,14 @@ failures name the terminal and leave it available for inspection with `hc read <
 Install `onespec[telemetry]` to use telemetry commands. In the OneSpec checkout, `uv sync`
 installs the telemetry extra into the workspace environment.
 
-Run `onespec tele setup` to validate the system config and each Builder program on PATH,
-then configure Claude Code's quota status line. Settings use `$CLAUDE_CONFIG_DIR/settings.json`
-or `~/.claude/settings.json`. Setup preserves other keys and an existing telemetry command;
-it refuses a different status line or invalid settings before changing them. The command uses
-an absolute OneSpec executable path. On macOS, setup then registers daily collection and the
-30-minute quota job. If registration fails, the status line remains configured; correct the
-reported error and retry setup. `onespec tele remove` removes only the telemetry status line
-and, on macOS, both jobs. Archives remain in the platform log directory.
+Run `onespec tele setup` to validate the system config, check the selected Builder and configure
+Claude Code's quota status line. Settings use `$CLAUDE_CONFIG_DIR/settings.json` or
+`~/.claude/settings.json`. Setup preserves other keys and an existing telemetry command. It
+refuses a different status line or invalid settings before changing them. The command uses an
+absolute OneSpec executable path.
+
+Setup schedules telemetry collection at 09:00 local time and quota collection every 30 minutes.
+macOS uses LaunchAgents and also runs collection at login. Linux uses systemd user timers and
+catches up a missed daily collection when the user manager starts. If scheduling fails, the
+status line remains configured. Correct the reported error and retry setup. `onespec tele remove`
+removes the telemetry status line and both jobs. Archives remain in the platform log directory.
