@@ -56,7 +56,7 @@ def _install_path(path: Path, source: Path, *, link: bool) -> None:
                 except OSError as error:
                     keep_backup = True
                     raise RuntimeError(f"{failure}. Could not restore {path}: {error}. "
-                                       f"The previous skill is at {backup}.") from failure
+                                       f"The previous skill is at {backup}. To restore it, move it back to {path} once that path is free.") from failure
             raise
     finally:
         if not keep_backup:
@@ -89,13 +89,25 @@ def install_skills(source: Path) -> None:
             _check_destination(link)
             links.append((link, target))
 
-    for target, packaged in copies:
-        _install_path(target, packaged, link=False)
-    for link, target in links:
-        _install_path(link, target, link=True)
+    written: list[Path] = []
+    for destinations, link in ((copies, False), (links, True)):
+        for target, packaged in destinations:
+            try:
+                _install_path(target, packaged, link=link)
+            except (OSError, RuntimeError, ValueError) as error:
+                earlier = ""
+                if written:
+                    earlier = "\nThese paths were written before the failure:\n" + "\n".join(f"  {path}" for path in written)
+                raise RuntimeError(f"Could not install {target}: {error}{earlier}\n"
+                                   "Retry onespec skills install after correcting the error.") from error
+            written.append(target)
 
 
 def install_with_npx(source: Path) -> None:
-    result = subprocess.run(["npx", "--yes", "skills", "add", str(source), "--global", "--yes"], check=False)
+    npx = shutil.which("npx")
+    if npx is None:
+        raise RuntimeError("npx was not found on PATH. Install npm or use onespec skills install.")
+    result = subprocess.run([npx, "--yes", "skills", "add", str(source), "--global", "--yes"], check=False)
     if result.returncode:
-        raise RuntimeError(f"npx skills add exited with status {result.returncode}.")
+        raise RuntimeError(f"npx skills add exited with status {result.returncode}. "
+                           "Retry onespec skills install --npx after correcting the error.")
