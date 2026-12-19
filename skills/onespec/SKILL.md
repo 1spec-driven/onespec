@@ -29,6 +29,11 @@ Use the `refines:` frontmatter graph to identify spec files positively:
 1. **Files with `refines:` frontmatter** — these are specs. Resolve each path relative to the spec file first; if it does not identify a spec there, resolve it from the repository root. Collect the resolved files; those are also specs (parent or root specs). Repeat transitively until no new files are found.
 2. **Remaining Markdown files** (not yet identified) — apply heuristic exclusion: skip README, CHANGELOG, LICENSE, TODO lists, contribution guides, developer runbooks, and coding-conventions or process documents. These describe *how to work on* the project, not *what it must do*, and have no implementable behavioral contract. Any unexcluded remainder is likely a root spec with no children yet.
 
+List specs under a `history/` directory as history and show their provenance when it helps explain the
+current specs. Keep their refinement edges available for historical context. Count coverage, flag gaps,
+and recommend work for active specs. A gap or a retired workflow in history does not create a current
+obligation.
+
 **Change specs** describe planned, time-bounded changes that fold back into the parent spec once implemented.
 
 By default, change specs live in `docs/todo/`. A project can override this location in its root spec — when scanning, look for an explicit declaration there before falling back to the default.
@@ -51,7 +56,7 @@ A change spec at 100% coverage that has not been retired is a smell: either the 
 
 ### Extract spec chunks
 
-Read each identified spec file fully, then split it into chunks by heading. Each heading (any level) defines a spec chunk. Record:
+Read each active spec fully, then split it into chunks by heading. Each heading (any level) defines a spec chunk. Record:
 - the heading text
 - the file path
 - the body text under that heading (up to the next heading of same or higher level)
@@ -147,76 +152,36 @@ Draw the refinement graph from `refines:` edges. Identify:
 
 ### Produce the onboarding report
 
-Output a structured report in this format:
+Report the active spec graph, coverage counts, and gaps. List historical specs with their provenance.
+Identify implementation and tests by location, and describe the scope you reviewed. Follow the shared rules
+for refinement gaps, change specs and reporting limits. The following example shows how a small report can read.
 
-```
-## OneSpec Onboard — <project name>
+```markdown
+## OneSpec Onboard — Greeter
 
 ### Spec graph
 
-<Root spec>
-├── <Child spec 1>
-│   └── <Grandchild spec>
-└── <Child spec 2>
+- `docs/spec.md` covers the greeting and receipt commands.
 
-<total> spec files, <chunks> spec chunks, <edges> refinement edges
+### Historical specs
+
+- `docs/history/kiosk.md` refined `docs/spec.md` for the retired kiosk.
 
 ### Coverage summary
 
-<covered>/<total> spec chunks covered (<percentage>%)
-<partially> partially covered (implementation or tests, not both)
-<not covered> not covered (neither implementation nor tests)
-<gaps> gaps (partially covered and not covered chunks combined)
+1 of 2 active chunks covered (50%). One partially covered chunk and one gap.
 
-### What's well covered
+- **Greeting** — implemented in `greet.py:8` and tested in `tests/test_greet.py:4`.
+- **Print a receipt** — implemented in `receipt.py:16`. The printer effect has no test.
 
-Areas where specs have matching implementation and tests.
+### Next steps
 
-- **<heading>** (<file path>)
-  - implementation: <file>:<line> — `<function or class>`
-  - test: <file>:<line> — `<test function>`
-
-### What's partially covered
-
-Spec chunks where implementation or tests were found, but not both.
-
-- **<heading>** (<file path>)
-  - implementation: <file>:<line> — `<function>`
-  - test: none found — **gap**
-
-### Not covered
-
-Spec chunks where neither implementation nor tests were found.
-
-- **<heading>** (<file path>) — no implementation or tests found
-
-### Refinement gaps
-
-Spec chunks that are too broad to implement directly and have no child spec
-refining them. Broken `refines:` edges.
-
-- **<heading>** (<file path>) — needs child spec to refine before implementation
-- **<file path>** — `refines: <target>` does not match any spec file
-
-### Not applicable
-
-Spec chunks that describe process, principles, or non-functional aspects
-that don't map to specific code, and umbrella sections whose normative
-content lives entirely in their sub-headings.
-
-- **<heading>** (<file path>) — <reason>
+1. Exercise receipt output with the printer to verify the external effect.
+2. Add the heading annotation to the covered greeting code and test.
 ```
-
-Keep the structure above, but if any section exceeds 10 items, show the 10 most important examples and summarize the remainder.
 
 ### Recommend next steps
 
-Based on the report, suggest a prioritized list of actions to improve spec coverage:
-
-1. **Fix broken refinement edges** — these block the graph from working
-2. **Add `(spec)` annotations** — for code and tests that clearly implement spec chunks but lack references
-3. **Write missing tests** — for spec chunks with implementation but no tests
-4. **Write missing specs** — for significant implementation areas with no spec coverage
-5. **Refine broad specs** — spec chunks too broad to implement directly that need child specs
-
-Limit to the top 5–10 most impactful actions.
+Rank actions by the severity and consequence of the gap. An unverified external effect can outrank a missing
+annotation. Consider broken edges, missing implementation or tests, significant behavior without a spec, broad
+specs that need refinement, and annotations that would clarify coverage. Keep the most impactful actions.
