@@ -70,6 +70,7 @@ from onespec.telemetry import (
     setup_launch_agent,
     setup_systemd,
 )
+from onespec.telemetry_query import export_builds, schema_text, write_query
 from onespec.usage import Usage, collect_usage, usage_identity
 from onespec.usage_archive import archive_usage, read_usage
 
@@ -106,7 +107,7 @@ def dispatch_command(*argv: Annotated[str, cyclopts.Parameter(allow_leading_hyph
 
 
 def _require_telemetry(**_arguments: object) -> None:
-    if any(find_spec(package) is None for package in ("agentsview", "zstandard")):
+    if any(find_spec(package) is None for package in ("agentsview", "duckdb", "zstandard")):
         print("onespec tele: install onespec[telemetry] to use telemetry commands.", file=sys.stderr)
         raise SystemExit(1)
     try:
@@ -428,9 +429,10 @@ def redo(build: str, *, builder: str, reason: str, base: str | None = None) -> N
 
 @tele.command
 def builds(*, project_alias: tuple[str, ...] = ()) -> None:
-    """Print build usage with executor identity, token classes and attribution provenance."""
+    """Print build usage and refresh the builds.jsonl query export."""
     try:
         result = _build_reports(project_alias)
+        export_builds(archive_directory(), result.reports)
     except (RuntimeError, OSError, ValueError, KeyError) as error:
         print(f'onespec tele builds: {error}', file=sys.stderr)
         raise SystemExit(1)
@@ -442,6 +444,22 @@ def _print_builds(result: _BuildReports) -> None:
         print(warning, file=sys.stderr)
     for report in result.reports:
         print(json.dumps(report))
+
+
+@tele.command
+def schema() -> None:
+    """Describe queryable archive views, fields and units."""
+    print(schema_text())
+
+
+@tele.command
+def query(sql: str) -> None:
+    """Run a read-only DuckDB query over the telemetry archives."""
+    try:
+        write_query(archive_directory(), sql, sys.stdout)
+    except (OSError, ValueError) as error:
+        print(f'onespec tele query: {error}', file=sys.stderr)
+        raise SystemExit(1)
 
 
 def _build_reports(project_alias: tuple[str, ...] = (), *, write_archive: bool = False) -> _BuildReports:

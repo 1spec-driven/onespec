@@ -7,7 +7,7 @@ requires-python = ">=3.13"
 dependencies = ["cyclopts>=3", "filelock==3.20.0", "markdown-it-py>=4"]
 
 [project.optional-dependencies]
-telemetry = ["agentsview==0.47.0", "zstandard==0.25.0"]
+telemetry = ["agentsview==0.47.0", "duckdb==2.0.1", "zstandard==0.25.0"]
 
 [project.scripts]
 onespec = "onespec.cli:app"
