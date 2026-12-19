@@ -4,14 +4,19 @@ Read this when delivering as a pull request. The branch carries the fix through 
 
 ## Worktree and branch
 
-Do all PR work in its own worktree, from a clean state of the delivery base. For CI input the base is the failing commit's `head-sha`; otherwise it is the current checkout's tip.
+Do all PR work in its own worktree, from a clean state of the delivery base. For CI input the base follows triage (`pr-base` in `ci.md`):
+
+- `pr-base` is the head branch (the failure comes from its own change): start from the failing commit's `head-sha`.
+- `pr-base` is the default branch (the failure is inherited): start from the tip of `origin/<default-branch>`, never from `head-sha`, which carries the head branch's unrelated commits. Keep `head-sha` only to reproduce the failure, in a separate detached worktree that is not the delivery worktree.
+
+For other input the base is the current checkout's tip.
 
 - CI input: branch `repair/<job-id>` (digits only for the id segment).
 - Other input: branch `patch/<slug>`, a short slug of the fix.
 
 ```sh
 git fetch origin
-git worktree add -b "<branch>" "<project-root>/wt/<branch>" <base-sha>
+git worktree add -b "<branch>" "<project-root>/wt/<branch>" <base>   # <base>: head-sha, or origin/<default-branch>
 ```
 
 If the main checkout has unrelated dirty work, leave it alone — the worktree is how the turn stays isolated. If a PR for the branch already exists, push to it and reuse its URL.
@@ -24,8 +29,12 @@ Merge the default branch into the turn branch first and resolve conflicts if str
 git fetch origin <default-branch>
 git merge origin/<default-branch>
 git status
+git log --oneline origin/<pr-base>..HEAD
+git diff --stat origin/<pr-base>...HEAD
 git push -u origin "<branch>"
 ```
+
+Before pushing, check that the PR holds only the fix: the two commands above list the branch's own commits and files against `pr-base`. A commit that is not part of the fix, such as one from the failing head branch, means the branch started from the wrong base: recreate it from the base and apply the fix again. Commits that arrived only through merging the default branch are not part of the fix; expect them only when `pr-base` is another branch.
 
 Open the PR immediately, as a **draft**:
 
