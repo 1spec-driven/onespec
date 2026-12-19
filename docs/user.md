@@ -25,7 +25,7 @@ Install the matching OneSpec command with uv, then install the skills.
 
 ```sh
 uv tool install "git+https://github.com/1spec-driven/onespec@v0.8.2#subdirectory=tool"
-npx skills add 1spec-driven/onespec
+onespec skills install
 ```
 
 In Claude Code you can instead add the repository as a plugin marketplace:
@@ -35,9 +35,13 @@ In Claude Code you can instead add the repository as a plugin marketplace:
 /plugin install onespec@onespec
 ```
 
-Either route installs the same seven skills. Update and remove them with the
-tool you installed them with. Invoke a skill by name; in Claude Code that is
-`/oneplan` and so on.
+The command copies all six skills to `~/.agents/skills` for Codex, Muse and
+Grok. If your Claude configuration directory already exists, it links the
+same skills there. Set `CLAUDE_CONFIG_DIR` for a custom Claude location.
+The installer replaces matching OneSpec skills and reports any unrelated
+file or directory blocking an install. To use the npm installer on the
+packaged skills, run `onespec skills install --npx`. Invoke a skill by name,
+such as `/oneplan` in Claude Code.
 
 ## Work at different levels
 

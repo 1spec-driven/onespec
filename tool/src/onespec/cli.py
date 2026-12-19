@@ -58,6 +58,7 @@ from onespec.report_blocks import collect_blocks, join_blocks, report_help, writ
 from onespec.runs import RETIRED_SKILL_NAMES, collect_runs, merge_record
 from onespec.scores import HEADER as SCORE_HEADER
 from onespec.scores import score_rows
+from onespec.skill_install import install_skills, install_with_npx
 from onespec.statusline import capture_statusline, read_input
 from onespec.telemetry import (
     METER_LABEL,
@@ -107,6 +108,24 @@ def dispatch_command(*argv: Annotated[str, cyclopts.Parameter(allow_leading_hyph
 
 def _skill_roots() -> tuple[Path, ...]:
     return Path.cwd() / ".agents/skills", Path.home() / ".agents/skills", _build.packaged_skills_dir()
+
+
+skills = cyclopts.App(name="skills", help="Install the skills packaged with OneSpec.")
+app.command(skills)
+
+
+@skills.command(name="install")
+def install_skill_command(*, npx: bool = False) -> None:
+    """Install the packaged OneSpec skills for your user account."""
+    try:
+        source = _build.packaged_skills_dir()
+        if npx:
+            install_with_npx(source)
+        else:
+            install_skills(source)
+    except (OSError, RuntimeError, ValueError) as error:
+        print(f"onespec skills install: {error}", file=sys.stderr)
+        raise SystemExit(1) from error
 
 
 def _require_telemetry(**_arguments: object) -> None:

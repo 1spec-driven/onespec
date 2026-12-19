@@ -298,6 +298,11 @@ def _plan_skill_files(
     return files
 
 
+def _frontmatter_value(frontmatter: str, field: str) -> str:
+    values = re.findall(rf"(?m)^{field}:[ \t]*(.*)$", frontmatter)
+    return values[0].strip().strip("\"'").strip() if len(values) == 1 else ""
+
+
 def validate_skill_package(skills: list[Skill]) -> None:
     """Validate the README and each skill's published Markdown before writing."""
     readme = _skills_source_dir().parent / "impl" / "README.md"
@@ -309,8 +314,7 @@ def validate_skill_package(skills: list[Skill]) -> None:
         if frontmatter is None:
             raise ValueError(f"{skill_md} needs name and description frontmatter")
         for field in ("name", "description"):
-            values = re.findall(rf"(?m)^{field}:[ \t]*(.*)$", frontmatter[1])
-            value = values[0].strip().strip("\"'").strip() if len(values) == 1 else ""
+            value = _frontmatter_value(frontmatter[1], field)
             if not value or value.startswith("#"):
                 raise ValueError(f"{skill_md} needs a {field} in frontmatter")
             if field == "name" and value != skill.name:
