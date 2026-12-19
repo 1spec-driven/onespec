@@ -46,7 +46,7 @@ from onespec.inspection import inspect_build
 from onespec.launch import launch_hc
 from onespec.ledger import is_completed_report, read_ledger
 from onespec.meters import collect_meters
-from onespec.metrics import build_metrics, is_redo
+from onespec.metrics import GitCommandError, build_metrics, is_redo
 from onespec.progress import format_progress, spec_progress
 from onespec.quota import (
     load_subscriptions,
@@ -55,6 +55,7 @@ from onespec.quota import (
     subscription_values,
 )
 from onespec.redo import redo_annotations, start_redo
+from onespec.refs import check_references
 from onespec.report_blocks import collect_blocks, join_blocks, report_help, write_report
 from onespec.runs import RETIRED_SKILL_NAMES, collect_runs, merge_record
 from onespec.scores import HEADER as SCORE_HEADER
@@ -230,6 +231,19 @@ def launch_hc_command(
         print(f'onespec launch hc: {error}', file=sys.stderr)
         raise SystemExit(1)
     print(f'Task delivery confirmed in terminal {name}.')
+
+
+@app.command
+def refs(root: Path = Path('.')) -> None:
+    """Check local spec references in a Git project."""
+    try:
+        problems = check_references(root)
+    except (GitCommandError, OSError, ValueError) as error:
+        print(f'onespec refs: {error}', file=sys.stderr)
+        raise SystemExit(1) from error
+    if problems:
+        print('\n'.join(map(str, problems)))
+        raise SystemExit(1)
 
 
 @app.command(default_parameter=cyclopts.Parameter(negative=()))
