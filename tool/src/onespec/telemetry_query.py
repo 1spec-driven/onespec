@@ -115,6 +115,24 @@ _ARCHIVES = {
     },
 }
 
+_ARCHIVES['usage_revisions'] = _ARCHIVES['usage']
+
+# Partition the archive the same way as usage_identity in usage.py. The reader's
+# ordinality is the file position, so an enrichment wins even with the same timestamp.
+_LATEST_USAGE_SQL = """WITH calls AS (
+    SELECT *, NULLIF(usage->>'source_call', '') AS call
+    FROM read_json(?, format='newline_delimited', columns=?) WITH ORDINALITY
+)
+SELECT * EXCLUDE (ordinality, call)
+FROM calls
+QUALIFY row_number() OVER (
+    PARTITION BY coalesce(usage->>'agent', usage->>'host'), usage->>'session', call,
+        CASE WHEN call IS NULL THEN usage->>'timestamp' END,
+        CASE WHEN call IS NULL THEN usage->>'model' END
+    ORDER BY ordinality DESC
+) = 1
+"""
+
 _PATCH_COST_SQL = """WITH per_build_model AS (
     SELECT model.key AS model,
            TRY_CAST(model.value->>'usd' AS DOUBLE) AS usd,
@@ -134,10 +152,13 @@ ORDER BY model;
 def schema_text() -> str:
     lines = []
     for view, fields in _ARCHIVES.items():
-        lines.append(f'{view} ({view}.jsonl)')
+        file = 'usage' if view == 'usage_revisions' else view
+        lines.append(f'{view} ({file}.jsonl)')
         lines.extend(f'  {field} {data_type}  {description}' for field, (data_type, description) in fields.items())
         lines.append('')
     lines.extend((
+        'usage keeps the latest row per model call; usage_revisions exposes every appended row.',
+        'Call identity is agent, session and call, or agent, session, timestamp and model without a call.',
         'Run onespec tele builds to refresh builds.jsonl. Missing files are empty views.',
         'Use SELECT, SHOW or DESCRIBE to query the archives.',
         'cost.usd is NULL when any part of the build cost is unknown. cost.known_usd is only the known subtotal.',
@@ -171,9 +192,11 @@ def write_query(archive: Path, sql: str, output: TextIO) -> None:
     try:
         with duckdb.connect() as connection:
             archive = archive.resolve()
-            paths = {name: archive / f'{name}.jsonl' for name in _ARCHIVES}
+            paths = {name: archive / f'{name}.jsonl' for name in _ARCHIVES if name != 'usage_revisions'}
             files = {name: str(path) for name, path in paths.items() if path.exists()}
-            connection.execute('SET allowed_paths = ?', [list(files.values())])
+            if 'usage' in files:
+                files['usage_revisions'] = files['usage']
+            connection.execute('SET allowed_paths = ?', [list(dict.fromkeys(files.values()))])
             connection.execute('SET enable_external_access = false')
             statements = connection.extract_statements(sql)
             if len(statements) != 1 or statements[0].type != duckdb.StatementType.SELECT:
@@ -183,6 +206,8 @@ def write_query(archive: Path, sql: str, output: TextIO) -> None:
                 if name not in files:
                     projection = ', '.join(f'CAST(NULL AS {kind}) AS "{field}"' for field, kind in types.items())
                     rows = connection.sql(f'SELECT {projection} WHERE FALSE')
+                elif name == 'usage':
+                    rows = connection.sql(_LATEST_USAGE_SQL, params=[files[name], types])
                 elif 'agent' in fields:
                     rows = connection.read_json(files[name], format='newline_delimited', columns={**types, 'host': 'VARCHAR'})
                     rows = rows.project(', '.join(
