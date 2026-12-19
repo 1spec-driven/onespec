@@ -117,6 +117,25 @@ def build_sections(text: str, source: Path) -> list[BuildSection]:
     return result
 
 
+def section_lines(text: str, source: Path, name: str) -> list[str]:
+    """Lines under the heading called `name`, outside fenced examples, up to the next heading of its level or above."""
+    result: list[str] = []
+    level = 0
+    for _, line, outside in markdown_lines(text.splitlines(), source):
+        if not outside:
+            continue
+        match = _HEADING.match(line)
+        if match:
+            if level and len(match[1]) <= level:
+                level = 0
+            if not level and match[2].strip().lower() == name.lower():
+                level = len(match[1])
+                continue
+        if level:
+            result.append(line)
+    return result
+
+
 def find_build_section(text: str, build: str, source: Path) -> BuildSection:
     matches = [section for section in build_sections(text, source) if section.build == build]
     if not matches:

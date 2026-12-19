@@ -47,6 +47,7 @@ from onespec.launch import launch_hc
 from onespec.ledger import is_completed_report, read_ledger
 from onespec.meters import collect_meters
 from onespec.metrics import build_metrics, is_redo
+from onespec.progress import format_progress, spec_progress
 from onespec.quota import (
     load_subscriptions,
     quota_reports,
@@ -184,6 +185,17 @@ def inspect_command(spec: Path, build: str, *, redo: int = 0) -> None:
         print(f'onespec inspect: {error}', file=sys.stderr)
         raise SystemExit(1)
     print('\n'.join(report))
+
+
+@app.command(name="progress")
+def progress_command(spec: Path) -> None:
+    """Show each goal's progress and the overall completeness of a change spec."""
+    try:
+        lines = format_progress(spec_progress(spec))
+    except (OSError, RuntimeError, ValueError) as error:
+        print(f'onespec progress: {error}', file=sys.stderr)
+        raise SystemExit(1)
+    print('\n'.join(lines))
 
 
 @app.command(name='report', help_format='plaintext', help_epilogue=report_help())

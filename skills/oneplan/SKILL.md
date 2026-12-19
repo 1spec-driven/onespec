@@ -316,9 +316,10 @@ charged to the build that introduced it, with `patch=` when the defect came from
 A planning fix is charged to planning, never to the Builder's net delivery. Fix lines add up; to
 correct one, append it again with the same patch and note, and the later line replaces it.
 
-When it tracks goals, report each goal's progress across the spec beside the delivery lines: delivered item points
-over item points for each goal, with adjustment points in the overall weighting. The review
-carries each unmet patch into the backlog as an item with its tags, so undelivered work stays
+When it tracks goals, run `onespec progress <change-spec>` after the delivery lines are appended and quote its
+output in the review: delivered item points over item points for each goal, and the overall
+completeness. The command counts adjustment points as none until the specs define their written
+form, and says so. The review carries each unmet patch into the backlog as an item with its tags, so undelivered work stays
 visible until a later build delivers it. Mark a backlog item an agent proposed
 `(agent-proposed)`; when a plan takes up such an item, the checkpoint asks about each such item
 by name before approval.
@@ -422,6 +423,7 @@ OneBuild or let the author invoke it directly; follow the terminal hand-off when
 
 Present in one message: 
 - the previous-build review (acceptance result, any uncommitted fix diff with its verification and a proposed commit message, reflection)
+- when the spec tracks goals, the output of `onespec progress <change-spec>` with the proposed build's tags counted as unearned item points
 - the previous build's open completion items and the new plan's grants, together
 - the summary of the next-build plan (improvement, acceptance check, patch list)
 
