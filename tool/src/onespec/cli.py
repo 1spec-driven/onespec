@@ -66,7 +66,9 @@ from onespec.telemetry import (
     configure_statusline,
     remove_launch_agent,
     remove_statusline,
+    remove_systemd,
     setup_launch_agent,
+    setup_systemd,
 )
 from onespec.usage import Usage, collect_usage, usage_identity
 from onespec.usage_archive import archive_usage, read_usage
@@ -336,20 +338,26 @@ def setup_config() -> None:
 
 @tele.command
 def setup() -> None:
-    """Validate config and configure Claude telemetry, including macOS scheduling.
+    """Validate config and schedule Claude telemetry on macOS or Linux.
 
     Requires the onespec[telemetry] extra.
     """
     try:
         _report_system_config()
+        if sys.platform not in ('darwin', 'linux'):
+            raise ValueError('Telemetry scheduling requires macOS or Linux.')
         settings = configure_statusline()
         print(f'Claude status line configured: {settings}')
     except (ValueError, OSError) as error:
         print(f"onespec tele setup: {error}", file=sys.stderr)
         raise SystemExit(1)
-    if sys.platform != 'darwin':
-        return
     try:
+        if sys.platform == 'linux':
+            daily, meter = setup_systemd()
+            print(f'Daily telemetry collection at 09:00 local time: {daily}')
+            print(f'Quota collection every 30 minutes: {meter}')
+            print(f'Archive: {archive_directory()}')
+            return
         installed = setup_launch_agent(_build._skills_source_dir().parent)
         try:
             meter = setup_launch_agent(_build._skills_source_dir().parent, label=METER_LABEL)
@@ -367,25 +375,29 @@ def setup() -> None:
 
 @tele.command
 def remove() -> None:
-    """Remove the telemetry status line and macOS jobs while preserving archives."""
+    """Remove the telemetry status line and scheduled jobs while preserving archives."""
     try:
+        if sys.platform not in ('darwin', 'linux'):
+            raise ValueError('Telemetry scheduling requires macOS or Linux.')
         settings = remove_statusline()
     except (ValueError, OSError) as error:
         print(f"onespec tele remove: {error}", file=sys.stderr)
         raise SystemExit(1)
     print(f'Claude telemetry status line removed if configured: {settings}')
-    if sys.platform != 'darwin':
-        return
     try:
-        plist = remove_launch_agent()
-        try:
-            remove_launch_agent(label=METER_LABEL)
-        except (RuntimeError, OSError) as error:
-            raise RuntimeError(f'{error}. Daily collection is removed; the quota job may remain. Retry tele remove.') from error
+        if sys.platform == 'linux':
+            directory = remove_systemd()
+            print(f'Telemetry timers removed: {directory}')
+        else:
+            plist = remove_launch_agent()
+            try:
+                remove_launch_agent(label=METER_LABEL)
+            except (RuntimeError, OSError) as error:
+                raise RuntimeError(f'{error}. Daily collection is removed; the quota job may remain. Retry tele remove.') from error
+            print(f"Daily telemetry collection is removed: {plist}")
     except (RuntimeError, OSError) as error:
         print(f"onespec tele remove: {error}. Claude telemetry status line is removed; retry tele remove after correcting the error.", file=sys.stderr)
         raise SystemExit(1)
-    print(f"Daily telemetry collection is removed: {plist}")
     print("Existing telemetry files are preserved.")
 
 

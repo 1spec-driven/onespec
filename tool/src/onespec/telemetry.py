@@ -1,4 +1,4 @@
-"""Manage daily local skill-run collection with a macOS LaunchAgent."""
+"""Manage local telemetry scheduling and Claude settings."""
 
 from __future__ import annotations
 
@@ -15,12 +15,15 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
 
+from filelock import FileLock
+
 from onespec.archive import iter_records
 from onespec.config import archive_directory
 
 LABEL = 'io.onespec.runs'
 METER_LABEL = 'io.onespec.meters'
 _MAX_SETTINGS_BYTES = 1024 * 1024
+_UNIT_OWNER = b'# Managed by onespec tele setup\n'
 
 
 def collect_health(path: Path, *, now: datetime) -> list[str]:
@@ -173,6 +176,106 @@ def setup_launch_agent(
     _require_success(_launchctl('bootstrap', f'gui/{os.getuid()}', str(paths.plist_path)), 'load')
     _require_success(_launchctl('print', service), 'verify')
     return paths
+
+
+def _systemctl(*args: str) -> None:
+    command = ['systemctl', '--user', *args]
+    try:
+        result = subprocess.run(command, capture_output=True, text=True, timeout=30, check=False)
+    except subprocess.TimeoutExpired as error:
+        raise RuntimeError(f'Timed out running {shlex.join(command)}.') from error
+    if result.returncode:
+        detail = result.stderr.strip() or result.stdout.strip() or f'exited with status {result.returncode}'
+        raise RuntimeError(f'{shlex.join(command)}: {detail}')
+
+
+def _systemd_directory() -> Path:
+    return Path(os.environ.get('XDG_CONFIG_HOME') or Path.home() / '.config') / 'systemd' / 'user'
+
+
+def _owned_units(paths: list[Path]) -> dict[Path, bytes]:
+    units = {}
+    for path in paths:
+        if not path.is_symlink() and not path.exists():
+            continue
+        if not path.is_symlink() and path.is_file():
+            with path.open('rb') as source:
+                if source.read(len(_UNIT_OWNER)) == _UNIT_OWNER:
+                    units[path] = _UNIT_OWNER + source.read()
+                    continue
+        raise RuntimeError(f'Telemetry unit was not written by OneSpec: {path}')
+    return units
+
+
+def _write_unit(path: Path, contents: bytes) -> None:
+    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as target:
+        temporary = Path(target.name)
+        try:
+            target.write(contents)
+            target.close()
+            temporary.chmod(0o644)
+            temporary.replace(path)
+        finally:
+            temporary.unlink(missing_ok=True)
+
+
+def _unit_value(value: str) -> str:
+    return json.dumps(value.replace('%', '%%'), ensure_ascii=False)
+
+
+def setup_systemd() -> tuple[Path, Path]:
+    executable = (Path(sys.executable).parent / 'onespec').absolute()
+    if not executable.is_file() or not os.access(executable, os.X_OK):
+        raise RuntimeError(f'No executable onespec command at {executable}; sync the project environment and retry.')
+    directory = _systemd_directory()
+    directory.mkdir(parents=True, exist_ok=True)
+    path = _unit_value(f'PATH={os.environ.get("PATH", os.defpath)}')
+    state = _unit_value(f'XDG_STATE_HOME={archive_directory().parent.absolute()}')
+    units = {}
+    timers = (directory / f'{LABEL}.timer', directory / f'{METER_LABEL}.timer')
+    for timer, command, calendar in (
+        (timers[0], 'collect', 'OnCalendar=*-*-* 09:00:00\nPersistent=true\n'),
+        (timers[1], 'meters', 'OnCalendar=*:00,30\n'),
+    ):
+        units[timer.with_suffix('.service')] = (
+            f'[Unit]\nDescription=OneSpec telemetry {command}\n\n[Service]\nType=oneshot\n'
+            f'ExecStart=:{_unit_value(str(executable))} tele {command}\n'
+            f'Environment={path}\nEnvironment={state}\nStandardOutput=null\n'
+        )
+        units[timer] = (
+            f'[Unit]\nDescription=Schedule OneSpec telemetry {command}\n\n[Timer]\n'
+            f'{calendar}\n[Install]\nWantedBy=timers.target\n'
+        )
+    with FileLock(str(directory / '.onespec-telemetry.lock'), timeout=10):
+        _owned_units(list(units))
+        for unit, contents in units.items():
+            _write_unit(unit, _UNIT_OWNER + contents.encode())
+        _systemctl('daemon-reload')
+        _systemctl('enable', '--now', *(timer.name for timer in timers))
+    return timers
+
+
+def remove_systemd() -> Path:
+    directory = _systemd_directory()
+    if not directory.exists():
+        return directory
+    paths = [directory / f'{label}.{suffix}' for label in (LABEL, METER_LABEL) for suffix in ('service', 'timer')]
+    with FileLock(str(directory / '.onespec-telemetry.lock'), timeout=10):
+        units = _owned_units(paths)
+        timers = [unit.name for unit in units if unit.suffix == '.timer']
+        if timers:
+            _systemctl('disable', '--now', *timers)
+        if units:
+            try:
+                for unit in units:
+                    unit.unlink()
+                _systemctl('daemon-reload')
+            except (RuntimeError, OSError):
+                for unit, contents in units.items():
+                    if not unit.exists():
+                        _write_unit(unit, contents)
+                raise
+    return directory
 
 
 def migrate_archives(source: Path, target: Path) -> None:
