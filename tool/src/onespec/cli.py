@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from importlib.metadata import version
 from importlib.util import find_spec
@@ -44,7 +44,7 @@ from onespec.dispatch import build_log_path, skill_file
 from onespec.dispatch import main as dispatch_main
 from onespec.inspection import inspect_build
 from onespec.launch import launch_hc
-from onespec.ledger import is_completed_report, read_ledger
+from onespec.ledger import build_completion, read_ledger
 from onespec.meters import collect_meters
 from onespec.metrics import GitCommandError, build_metrics, is_redo
 from onespec.progress import format_progress, spec_progress
@@ -482,11 +482,15 @@ def builds(*, project_alias: tuple[str, ...] = ()) -> None:
     """Print build usage and refresh the builds.jsonl query export."""
     try:
         result = _build_reports(project_alias)
-        export_builds(archive_directory(), result.reports)
+        reports = [{**report, 'completion': build_completion(report),
+                    **({} if (report.get('metrics') or {}).get('planned_patches')
+                       else {'denominator': 'committed patches'})}
+                   for report in result.reports]
+        export_builds(archive_directory(), reports)
     except (RuntimeError, OSError, ValueError, KeyError) as error:
         print(f'onespec tele builds: {error}', file=sys.stderr)
         raise SystemExit(1)
-    _print_builds(result)
+    _print_builds(replace(result, reports=reports))
 
 
 def _print_builds(result: _BuildReports) -> None:
@@ -564,8 +568,10 @@ def compare() -> None:
         result = _build_reports()
         fees = load_subscriptions()
         values = subscription_values(_read_quota_archive(), [], fees, load_prices(), usage_rows=result.usage_rows)
-        completed = [report for report in result.reports if is_completed_report(report)]
+        completed = [report for report in result.reports if build_completion(report) == 'completed']
+        pending = [report for report in result.reports if build_completion(report) == 'pending']
         groups = compare_builders(completed, subscriptions=fees, values=values)
+        pending_groups = compare_builders(pending, subscriptions=fees, values=values)
     except (RuntimeError, OSError, ValueError, KeyError) as error:
         print(f'onespec tele compare: {error}', file=sys.stderr)
         raise SystemExit(1)
@@ -580,6 +586,11 @@ def compare() -> None:
     if difficulty:
         print('\t'.join(DIFFICULTY_HEADER))
         for group in difficulty:
+            print('\t'.join(group.row()))
+    if pending_groups:
+        print('Pending author verification:')
+        print('\t'.join(HEADER))
+        for group in pending_groups:
             print('\t'.join(group.row()))
 
 

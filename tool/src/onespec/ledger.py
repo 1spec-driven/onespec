@@ -18,12 +18,14 @@ def normalize_build_report(report: dict) -> dict:
     return current
 
 
-def is_completed_report(report: dict) -> bool:
-    """Treat legacy frozen ledger reports and builds with a completion status as comparable."""
-    if report.get('source') == 'ledger':
-        return True
-    status = report.get('metrics', {}).get('status') or ''
-    return status.startswith(('executed', 'implemented'))
+def build_completion(report: dict) -> str:
+    """Classify builds by recorded completion, including frozen ledger reports."""
+    status = (report.get('metrics') or {}).get('status') or ''
+    if status.startswith('executed, pending author verification'):
+        return 'pending'
+    if report.get('source') == 'ledger' or status.startswith('implemented'):
+        return 'completed'
+    return 'open'
 
 
 def _key(report: dict) -> tuple[str, str, int]:

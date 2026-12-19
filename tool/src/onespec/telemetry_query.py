@@ -112,6 +112,8 @@ _ARCHIVES = {
         'defect_impact': ('JSON', 'Scores and counts by finding severity'),
         'annotations': ('JSON', 'Redo annotations'),
         'source': ('VARCHAR', 'archive or ledger'),
+        'completion': ('VARCHAR', 'completed, pending or open'),
+        'denominator': ('VARCHAR', 'committed patches when a plan is unavailable'),
     },
 }
 
