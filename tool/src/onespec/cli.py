@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import sys
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from importlib.metadata import version
 from importlib.util import find_spec
 from pathlib import Path
@@ -12,6 +13,7 @@ import cyclopts
 
 from onespec import build as _build
 from onespec.agents import get_sessions
+from onespec.archive import append_record
 from onespec.authoritems import main as author_gate_main
 from onespec.build import (
     assemble_claude_plugin,
@@ -60,6 +62,7 @@ from onespec.statusline import capture_statusline, read_input
 from onespec.telemetry import (
     METER_LABEL,
     archive_directory,
+    collect_health,
     configure_statusline,
     remove_launch_agent,
     remove_statusline,
@@ -104,6 +107,12 @@ def _require_telemetry(**_arguments: object) -> None:
     if any(find_spec(package) is None for package in ("agentsview", "zstandard")):
         print("onespec tele: install onespec[telemetry] to use telemetry commands.", file=sys.stderr)
         raise SystemExit(1)
+    try:
+        warnings = collect_health(archive_directory() / 'collects.jsonl', now=datetime.now(UTC))
+    except (RuntimeError, OSError) as error:
+        warnings = [f'Cannot check telemetry collect history: {error}']
+    for warning in warnings:
+        print(f'onespec tele: warning: {warning}', file=sys.stderr)
 
 
 tele = cyclopts.App(
@@ -408,15 +417,15 @@ def redo(build: str, *, builder: str, reason: str, base: str | None = None) -> N
 @tele.command
 def builds(*, project_alias: tuple[str, ...] = ()) -> None:
     """Print build usage with executor identity, token classes and attribution provenance."""
-    _print_builds(project_alias, write_archive=False)
-
-
-def _print_builds(project_alias: tuple[str, ...] = (), *, write_archive: bool) -> None:
     try:
-        result = _build_reports(project_alias, write_archive=write_archive)
+        result = _build_reports(project_alias)
     except (RuntimeError, OSError, ValueError, KeyError) as error:
         print(f'onespec tele builds: {error}', file=sys.stderr)
         raise SystemExit(1)
+    _print_builds(result)
+
+
+def _print_builds(result: _BuildReports) -> None:
     for warning in result.warnings:
         print(warning, file=sys.stderr)
     for report in result.reports:
@@ -562,9 +571,28 @@ def statusline() -> None:
 @tele.command
 def collect() -> None:
     """Archive skill runs and attributed build usage."""
-    runs(record=archive_directory() / 'runs.jsonl')
+    started = datetime.now(UTC)
+    archive = archive_directory()
+    failure = None
     try:
-        _print_builds(write_archive=True)
-    except SystemExit:
+        archive.mkdir(parents=True, exist_ok=True)
+        runs(record=archive / 'runs.jsonl')
+        _print_builds(_build_reports(write_archive=True))
+    except (Exception, KeyboardInterrupt) as error:  # noqa: BLE001 - record any collector failure at the CLI boundary
+        failure = error
+    detail = None if failure is None else str(failure) or type(failure).__name__
+    if failure is not None:
+        print(f'onespec tele collect: {detail}', file=sys.stderr)
         print('Previously archived skill runs, report blocks and usage remain; retry tele collect after correcting the error.', file=sys.stderr)
-        raise
+    try:
+        append_record(archive / 'collects.jsonl', {
+            'started_at': started.isoformat(),
+            'finished_at': datetime.now(UTC).isoformat(),
+            'result': 'success' if failure is None else 'error',
+            'error': detail,
+        })
+    except (RuntimeError, OSError) as error:
+        print(f'onespec tele collect: cannot record outcome: {error}', file=sys.stderr)
+        raise SystemExit(1)
+    if failure is not None:
+        raise SystemExit(130 if isinstance(failure, KeyboardInterrupt) else 1)

@@ -12,13 +12,48 @@ import sys
 import tempfile
 from collections import Counter
 from dataclasses import dataclass
+from datetime import datetime, timedelta
 from pathlib import Path
 
+from onespec.archive import iter_records
 from onespec.config import archive_directory
 
 LABEL = 'io.onespec.runs'
 METER_LABEL = 'io.onespec.meters'
 _MAX_SETTINGS_BYTES = 1024 * 1024
+
+
+def collect_health(path: Path, *, now: datetime) -> list[str]:
+    warnings: list[str] = []
+    last_attempt = None
+    last_result = None
+    last_error = None
+    last_success = None
+    for record in iter_records(path, warnings):
+        try:
+            started = datetime.fromisoformat(record['started_at'])
+            if started.tzinfo is None or record['result'] not in ('success', 'error'):
+                raise ValueError('invalid collect record')
+        except (KeyError, TypeError, ValueError):
+            message = f'Unreadable collect record in {path}; preserved as is.'
+            if message not in warnings:
+                warnings.append(message)
+            continue
+        if last_attempt is None or started >= last_attempt:
+            last_attempt = started
+            last_result = record['result']
+            last_error = record.get('error')
+        if record['result'] == 'success' and (last_success is None or started > last_success):
+            last_success = started
+    if last_success is None:
+        warning = 'No successful telemetry collect is recorded.'
+    elif now - last_success > timedelta(hours=26):
+        warning = f'Last successful telemetry collect started over 26 hours ago ({last_success.isoformat()}).'
+    else:
+        return warnings
+    if last_result == 'error':
+        warning += f' Last attempt failed: {last_error}.'
+    return [*warnings, warning]
 
 
 @dataclass(frozen=True)
