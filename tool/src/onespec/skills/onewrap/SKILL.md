@@ -144,6 +144,8 @@ Show the fold as a diff to the parent spec, followed by the list of accepted gap
 
 ### 4. Retire the change spec
 
+Retire only after the author confirms the retirement by naming the change spec file. Ask for that confirmation every time, whether or not the spec has a parent, and until it arrives leave the file in place and make no commit.
+
 Keep the `Status:` lines of its builds in the retired file, so a later reader can tell it records what was built and is not a plan. Move the file to `docs/history/` if that folder exists, otherwise delete it. Commit the fold and the retirement together.
 
-A change spec with no `refines:` parent has nothing to fold into: skip steps 1–3, retire it, and tell the author what was dropped.
+A change spec with no `refines:` parent has nothing to fold into: skip only the fold (step 2 and the fold diff in step 3). The whole-delta review in step 1 still runs and its blockers still stop the wrap. Tell the author what is dropped with the spec, and wait for the author to confirm the retirement by naming the file.

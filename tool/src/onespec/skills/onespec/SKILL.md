@@ -126,10 +126,13 @@ Every onboard and review report includes this section, between "Refinement gaps"
 ### Change specs (<count>)
 Spec files in the change-spec folder, with their lifecycle status.
 
-- **<file path>** (`refines: <parent>`) — <covered>/<total> chunks covered
-  - **READY TO RETIRE**: 100% covered; run `onewrap` to fold it into <parent> and retire this file.
-  - or: <count> chunks remaining
+- **<file path>** (`refines: <parent>`)
+  - coverage: <covered>/<total> chunks covered
+  - eligibility: **READY TO RETIRE** — run `onewrap` to fold it into <parent> and retire this file
+  - or eligibility: not ready — <each reason: chunks remaining, undelivered goal, open gap, open implementation without spec>
 ```
+
+Report coverage and eligibility on separate lines. A change spec is **READY TO RETIRE** only when all of these hold: every chunk is covered, no goal is undelivered unless the author dropped it by name, and no gap or implementation without spec is open. Full coverage alone never makes it ready.
 
 If the project has no change specs, omit the section.
 
