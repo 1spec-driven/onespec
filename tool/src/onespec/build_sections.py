@@ -1,6 +1,7 @@
 """Read build records with one Markdown heading and fence rule."""
 
 import re
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -23,35 +24,55 @@ def patch_pattern(build: str) -> str:
 class BuildSection:
     build: str
     body: str
+    status: str | None
+
+
+def heading(line: str) -> tuple[int, str | None] | None:
+    match = _HEADING.match(line.rstrip('\r\n'))
+    if match is None:
+        return None
+    level = len(match[1])
+    build = _BUILD.match(match[2]) if 2 <= level <= 4 else None
+    return level, build[1] if build else None
+
+
+def markdown_lines(lines: Iterable[str], source: Path) -> Iterator[tuple[int, str, bool]]:
+    """Yield source lines with a flag for lines outside fenced examples."""
+    fence = ''
+    fence_line = 0
+    for number, line in enumerate(lines, 1):
+        marker = _FENCE.match(line)
+        outside = not fence and marker is None
+        if fence:
+            if marker and marker[1][0] == fence[0] and len(marker[1]) >= len(fence) and not marker[2].strip():
+                fence = ''
+        elif marker:
+            fence, fence_line = marker[1], number
+        yield number, line, outside
+    if fence:
+        raise ValueError(f'{source}:{fence_line}: Unterminated code fence.')
 
 
 def build_sections(text: str, source: Path) -> list[BuildSection]:
     result = []
     current: tuple[str, int, int] | None = None
-    fence = ''
+    status = None
     position = 0
-    for line in text.splitlines(keepends=True):
-        marker = _FENCE.match(line)
-        if fence:
-            if marker and marker[1][0] == fence[0] and len(marker[1]) >= len(fence) and not marker[2].strip():
-                fence = ''
-        elif marker:
-            fence = marker[1]
-        elif heading := _HEADING.match(line.rstrip('\r\n')):
-            level = len(heading[1])
-            match = _BUILD.match(heading[2]) if 2 <= level <= 4 else None
-            if current is not None and (level <= current[1] or match is not None):
-                build, _, start = current
-                result.append(BuildSection(build, text[start:position]))
-                current = None
-            if match is not None:
-                current = (match[1], level, position + len(line))
+    for _, line, outside in markdown_lines(text.splitlines(keepends=True), source):
+        if outside:
+            if found := heading(line):
+                level, build = found
+                if current is not None and (level <= current[1] or build is not None):
+                    result.append(BuildSection(current[0], text[current[2]:position], status))
+                    current = None
+                    status = None
+                if build is not None:
+                    current = (build, level, position + len(line))
+            elif current is not None and status is None and line.startswith('Status:'):
+                status = line.removeprefix('Status:').strip()
         position += len(line)
-    if fence:
-        raise ValueError(f'Unterminated code fence in {source}.')
     if current is not None:
-        build, _, start = current
-        result.append(BuildSection(build, text[start:]))
+        result.append(BuildSection(current[0], text[current[2]:], status))
     return result
 
 

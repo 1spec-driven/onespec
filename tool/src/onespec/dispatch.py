@@ -154,7 +154,7 @@ def build_log_path(cwd: Path, build: str, redo: int = 0, *, archive: Path | None
 
 def _build_id(spec: Path) -> str:
     planned = [section.build for section in build_sections(_text(spec), spec)
-               if re.search(r'(?m)^Status:\s*planned,\s*(?:approved|awaiting author checkpoint)', section.body)]
+               if re.match(r'planned,\s*(?:approved|awaiting author checkpoint)\b', section.status or '')]
     if len(planned) != 1:
         raise ValueError(f'Change spec must identify exactly one planned build: {spec}')
     return planned[0]

@@ -7,16 +7,13 @@ from collections.abc import Iterable, Iterator
 from pathlib import Path
 
 if __package__:
-    from .build_sections import BUILD_ID
+    from .build_sections import heading, markdown_lines
 else:
     sys.dont_write_bytecode = True
     sys.path.insert(0, str(Path(__file__).resolve().parent))
-    from build_sections import BUILD_ID
+    from build_sections import heading, markdown_lines
 
 _MARKER = re.compile(r'^\s*(?:(?:[-+*]|\d+[.)])\s+)?AUTHOR:(.*)$')
-_FENCE = re.compile(r'^\s*(`{3,}|~{3,})(.*)$')
-_HEADING = re.compile(r'^(#{1,6})\s+(.+?)\s*#*\s*$')
-_BUILD = re.compile(rf'({BUILD_ID})\b')
 _SECTION = re.compile(r'^\s*\*\*(.+?)\*\*\s*$')
 
 
@@ -25,21 +22,13 @@ def _open_items(lines: Iterable[str], path: Path, *, dispatch: str | None = None
     build = ''
     build_level = 0
     completion = False
-    fence = ''
-    fence_line = 0
-    for number, line in enumerate(lines, 1):
-        match = _FENCE.match(line)
-        if fence:
-            if match and match[1][0] == fence[0] and len(match[1]) >= len(fence) and not match[2].strip():
-                fence = ''
-        elif match:
-            fence, fence_line = match[1], number
-        else:
-            if heading := _HEADING.match(line):
-                if 2 <= len(heading[1]) <= 4 and (identity := _BUILD.match(heading[2])):
-                    build, build_level = identity[1], len(heading[1])
-                    completion = False
-                elif len(heading[1]) <= build_level:
+    for number, line, outside in markdown_lines(lines, path):
+        if outside:
+            if found := heading(line):
+                level, identity = found
+                if identity is not None:
+                    build, build_level, completion = identity, level, False
+                elif level <= build_level:
                     build, build_level, completion = '', 0, False
             elif section := _SECTION.match(line):
                 completion = section[1].rstrip('.') == 'Author actions at completion'
@@ -48,8 +37,6 @@ def _open_items(lines: Iterable[str], path: Path, *, dispatch: str | None = None
                 yield number, previous
         if line.strip():
             previous = line.strip()
-    if fence:
-        raise ValueError(f'{path}:{fence_line}: Unterminated code fence.')
 
 
 def open_items(path: Path, *, dispatch: str | None = None) -> Iterator[tuple[int, str]]:
