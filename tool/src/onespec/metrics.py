@@ -109,6 +109,29 @@ def planned(root: Path, build: str, *, ref: str | None = None) -> tuple[list[str
     return None, None, None
 
 
+def approved_goal_points(root: Path, build: str) -> dict[str, int]:
+    """Sum each goal's tag points over the patches of the build record at the build's base.
+
+    The base is the commit before the first patch, so only the plan committed at approval counts.
+    A build with no patch commit yet or no tagged patch has no approved tags.
+    """
+    if not root.exists():
+        return {}
+    try:
+        base = build_base(root, build)
+    except ValueError:
+        return {}
+    for name, text in _specifications(root, ref=base):
+        matches = [section for section in build_sections(text, root / name) if section.build == build]
+        if matches:
+            totals: dict[str, int] = {}
+            for patch in matches[0].patches:
+                for goal, points in patch.goals.items():
+                    totals[f'G{goal}'] = totals.get(f'G{goal}', 0) + points
+            return dict(sorted(totals.items(), key=lambda item: int(item[0][1:])))
+    return {}
+
+
 def _spec_paths(root: Path, spec: str | None, ref: str) -> frozenset[str]:
     """Return every path the change spec has had, since a retired spec moves after its builds."""
     if spec is None:

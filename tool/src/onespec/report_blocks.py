@@ -15,7 +15,7 @@ from onespec.build_log import append_log_line, log_timestamp
 from onespec.build_sections import BUILD_ID
 from onespec.build_usage import Segment, _records, agent_log_paths, stamp
 from onespec.dispatch import build_log_path, main_checkout, project_log_folder
-from onespec.metrics import defined_builds, patch_points, planned
+from onespec.metrics import approved_goal_points, defined_builds, patch_points, planned
 from onespec.runs import _muse_records
 from onespec.telemetry import archive_directory
 
@@ -493,12 +493,33 @@ def _project_defines(project: str, build: str) -> tuple[str, bool]:
 _SEVERITY_WEIGHTS = {'high': 1.0, 'medium': 0.3, 'low': 0.1}
 
 
+def _approved_promise(report: dict, goal_lines: dict[str, int], warnings: list[str]) -> dict[str, int]:
+    """The promise per goal: the approved patch tags, or the goal lines for a build with no tagged patches."""
+    root = Path(report['project'])
+    if not root.is_dir():
+        return goal_lines
+    try:
+        tagged = approved_goal_points(root, report['build'])
+    except (RuntimeError, ValueError, OSError) as error:
+        warn(warnings, f'Patch tags unknown for {report["build"]}: {error}; the goal lines stay the promise.')
+        return goal_lines
+    if not tagged:
+        return goal_lines
+    if goal_lines and goal_lines != tagged:
+        def show(points: dict[str, int]) -> str:
+            return ', '.join(f'{goal} {value}' for goal, value in points.items())
+        warn(warnings, f'{report["build"]} goal lines promise {show(goal_lines)} but its approved patch tags sum to '
+                       f'{show(tagged)}; the report keeps the patch tags.')
+    return tagged
+
+
 def _goal_join(report: dict, matching: list[dict], start: float, warnings: list[str]) -> tuple[dict, dict, int]:
     ordered = sorted(matching, key=lambda block: stamp(block['timestamp']))
     promised: dict[str, int] = {}
     for block in ordered:
         if block['kind'] == 'onespec-goal' and stamp(block['timestamp']) < start:
             promised[block['fields']['goal']] = block['fields']['points']
+    promised = _approved_promise(report, dict(sorted(promised.items(), key=lambda item: int(item[0][1:]))), warnings)
     delivered: dict[str, dict] = {}
     for block in ordered:
         if block['kind'] == 'onespec-delivery':
