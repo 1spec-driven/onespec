@@ -74,6 +74,7 @@ _KEYS = ('review', 'builder')
 _REVIEW_TIMEOUT = 30 * 60
 _MAX_REVIEW_BYTES = 1024 * 1024
 _MAX_REVIEW_LOCATIONS = 100
+_COMPLETION = re.compile(r'^onespec-review result=(complete|incomplete)(?=\s|$)')
 _FINDING = re.compile(r'^onespec-finding build=\S+ check=(\S+) severity=(high|medium|low)(?=\s|$)')
 _LOCATION = re.compile(r'location=(?:"((?:[^"\\]|\\.)*)"|([^\s]+))')
 _SEVERITIES = ('high', 'medium', 'low')
@@ -418,6 +419,16 @@ def _review_counts(output: str) -> tuple[str, list[str]]:
     return ' '.join(f'{kind}=' + '/'.join(map(str, by_severity.values())) for kind, by_severity in counts.items()), warnings
 
 
+def _review_state(output: str) -> tuple[str, list[str]]:
+    """The reviewer's own statement of whether it finished, from its last completion line."""
+    lines = [line for line in output.splitlines() if line.startswith('onespec-review ')]
+    state = _COMPLETION.match(lines[-1]) if lines else None
+    if state is None:
+        detail = f'malformed completion line: {lines[-1]}' if lines else 'no completion line'
+        return 'unknown', [f'warning: reviewer printed {detail}; the review is unknown, so do not score its counts.']
+    return state[1], []
+
+
 def _finding_location(line: str) -> tuple[str, str, int]:
     match = _LOCATION.search(line)
     if match is None:
@@ -489,7 +500,12 @@ def review(spec: Path, build: str, *, config: Path | None = None, cwd: Path | No
               "Give each location as a repository-relative path:line in the file at the build's last commit, never a diff line number. "
               'Report a broken rule from your instructions as check=project and append rule=<exact rule>. '
               'Quote values containing spaces with double quotes. Use actual values, never placeholders. '
-              'Print the finding lines as plain text with no Markdown fences, headings or prose.')
+              f'The review is stopped after {_REVIEW_TIMEOUT // 60} minutes or {_MAX_REVIEW_BYTES // 1024 // 1024} MiB of output, '
+              'so keep it within both and report the most serious findings first. '
+              'Print the finding lines as plain text with no Markdown fences, headings or prose. '
+              'Then end with one final line: onespec-review result=complete when you checked the whole diff, '
+              'or onespec-review result=incomplete note=<what was not checked> when you did not. '
+              'Never print result=complete for a partial review; keep the findings you have either way.')
     command = [prompt if word == '{prompt}' else word for word in words]
     try:
         output = _review_output(command, cwd)
@@ -497,8 +513,9 @@ def review(spec: Path, build: str, *, config: Path | None = None, cwd: Path | No
         raise RuntimeError(f'Reviewer command {words[0]!r} failed: {error}') from error
     # The review is always returned; problems the helper finds are printed beside the findings.
     counts, warnings = _review_counts(output)
-    warnings += _location_warnings(output, cwd, commit_range.rsplit('..', 1)[-1])
-    return '\n'.join([output.rstrip('\n'), *warnings, counts]).lstrip('\n') + '\n'
+    state, state_warnings = _review_state(output)
+    warnings = [*state_warnings, *warnings, *_location_warnings(output, cwd, commit_range.rsplit('..', 1)[-1])]
+    return '\n'.join([output.rstrip('\n'), *warnings, f'review={state} {counts}']).lstrip('\n') + '\n'
 
 
 def skill_file(directory: Path | None, roots: tuple[Path, ...], skill: str, filename: str) -> Path:

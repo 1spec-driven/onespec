@@ -118,7 +118,10 @@ template with `{prompt}` once as a separate argument, for example
 `claude -p --model claude-sonnet-5-5 {prompt}`. It runs as that agent normally runs, with its own
 instructions, skills and permissions. The retired `model` setting is a visible error naming
 `command`. Setup and dispatch validate the template before starting work. The reviewer has a
-30-minute timeout and a 1 MiB output limit; a failed command is a visible error.
+30-minute timeout and a 1 MiB output limit, which its prompt states; a failed command is a visible
+error. The reviewer ends with `onespec-review result=complete` or
+`onespec-review result=incomplete note=<what was not checked>`. Record `checklist=ran` with counts
+only for a review the helper reports as `review=complete`; otherwise record `checklist=skipped`.
 Each `[launcher]` entry replaces its own template. The defaults use programs on `PATH`.
 
 - `command` uses `onespec launch hc --name {name} --cwd {cwd} {builder_command} {task}`.
@@ -273,10 +276,15 @@ was requested. When it runs and system config sets `[review] command`, run
 `onespec dispatch --review <spec> <ID> --skill-dir <absolute-skill-directory>` with this skill's directory. The command finds the
 build's commit range and includes [the maintainability checklist](maintainability.md)
 in its prompt. It prints the reviewer's output, a `warning:` line for each finding it cannot
-count or whose location does not exist, and a final `core=h/m/l project=h/m/l` line it counts
-itself. Copy those counts into the `onespec-score` line and weigh the warnings; the reviewer's
-session retains the findings under its agent's model. A nonzero exit or timeout stops the review
-with a visible error. Without `[review] command`, say that the planning model is reviewing, load
+count or whose location does not exist, and a final
+`review=<complete|incomplete|unknown> core=h/m/l project=h/m/l` line it counts itself. The
+reviewer states `result=complete` or `result=incomplete` on its own last line; a missing or
+malformed line is `unknown`. Only `review=complete` is scored: record `checklist=ran` with
+the counts in the `onespec-score` line and weigh the warnings; the reviewer's session retains
+the findings under its agent's model. For `incomplete` or `unknown`, record `checklist=skipped`
+with no counts, name the incomplete review and what it left unchecked in the human summary, and
+still present its findings to the author. A nonzero exit or timeout stops the review with a
+visible error. Without `[review] command`, say that the planning model is reviewing, load
 onereview through the agent's normal skill mechanism when available, and assess the entire
 build diff, including code the review subsequently fixed. Report core and project severities
 separately. Scoring does not widen acceptance fixes: present other findings to the author.
