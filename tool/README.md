@@ -30,7 +30,7 @@ onespec build [--output-dir PATH] [--dry-run] [--check] [--no-version-bump] [--n
 A test compares `impl/` with a fresh build, including the Python package in `tool/` and the versioned install
 instructions in `README.md` and `docs/user.md`. The license and rendered diagrams are outside the comparison.
 
-The command is implemented in `src/onespec/build.py`. [The build specification](../../docs/onespec-tool.md#build)
+The command is implemented in `src/onespec/build.py`. [The build specification](../../docs/onespec-tool.md#build-command)
 covers the skill layout, includes, versioning and diagrams.
 
 ## Test
