@@ -15,7 +15,7 @@ the full version from `VERSION`. The Git alternative is
 
 You are performing an ongoing OneSpec review. Your job is to check the current state of spec coverage — find gaps, suggest annotations, and flag implementation that has drifted from specs. This assumes the project already has specs; for first-time onboarding use `onespec` instead.
 
-Default to a routine delta review. If git context is available, start with changed source code and Markdown files, then pull in directly related specs, tests, and nearby implementation modules as needed. Expand to a broader workspace review only when the user asks for it, git context is unavailable, or the delta-first pass cannot resolve ambiguity.
+Default to a routine delta review. If git context is available, start with the changed source code and Markdown files, listed independently of any spec match, then pull in directly related specs, tests, and nearby implementation modules as needed. Expand to a broader workspace review only when the user asks for it, git context is unavailable, or the delta-first pass cannot resolve ambiguity.
 
 ## Process
 
@@ -64,7 +64,12 @@ Classify headings that are purely structural — umbrella sections whose normati
 
 ### Scope and search strategy
 
-Limit review work to source code files and Markdown files in the workspace.
+State the scope and how you selected it. Limit review work to source code files and Markdown files in the workspace, and keep the checkout unchanged: write no files and change no git state.
+
+- **For a change**, list the changed files first, independently of any spec match, and check each file's significant observable behavior against the relevant specs, including files that no spec search matched.
+- **For a project audit** (no git context, or a request for the whole workspace), list the in-scope implementation and test files and check them the same way.
+
+Report the areas you did not examine, and count coverage only within the scope you reviewed.
 
 Ignore generated, vendored, dependency, build, cache, coverage, lockfile, and binary outputs unless the user explicitly asks to include them.
 
@@ -94,7 +99,7 @@ When a prompt asks for refinement gaps, use these categories:
 
 Always report full counts for each section.
 
-When a section would contain more than 10 items, show the 10 most important examples and summarize the remainder as omitted items.
+When a section would contain more than 10 items, show the 10 most important examples and summarize the remainder as omitted items. When `onewrap` runs the review, or a person must waive gaps, list every blocker (each gap, refinement gap and implementation without spec) in full: the author sees every gap they are asked to waive.
 
 ## Rules
 
@@ -143,8 +148,9 @@ explanation. Remain read-only: present findings to the author or caller, includi
 that block acceptance; do not make fixes as part of this skill.
 
 When oneplan calls this review, return findings and counts for its single combined score.
-Do not emit duplicate assessment lines. A request limited to maintainability runs this
-checklist pass without expanding into an unrelated workspace coverage audit.
+Do not emit duplicate assessment lines. A request limited to maintainability is a separate
+path: it runs this checklist pass with no coverage report and without expanding into an
+unrelated workspace coverage audit.
 
 In a standalone build review, emit one report with the identified build ID. If no build can be
 identified from the invocation, change spec or commit subjects, keep the findings in the human
@@ -184,7 +190,9 @@ Output a structured report in this format:
 ```
 ## OneSpec Review — <project name>
 
-**Summary**: <covered>/<total> spec chunks covered (<percentage>%), <partially> partially covered, <not covered> not covered, <gaps> gaps (partially covered and not covered chunks combined), <reverse> implementation behaviors without spec, <retire> change specs ready to retire
+**Scope**: <what was reviewed and how it was selected>
+
+**Summary**: <covered>/<total> spec chunks covered within that scope (<percentage>%), <partially> partially covered, <not covered> not covered, <gaps> gaps (partially covered and not covered chunks combined), <reverse> implementation behaviors without spec, <retire> change specs ready to retire
 
 ### Not covered (<count>)
 Spec chunks where neither implementation nor tests were found.
@@ -223,6 +231,16 @@ umbrella sections whose normative content lives entirely in their sub-headings.
 
 Keep the structure above, but if any section exceeds 10 items, show the 10 most important examples and summarize the remainder.
 
+### Unexamined areas
+
+Name each part of the workspace or the change that you did not examine, with the reason (for example, outside the changed files, ignored as generated, too large to read in this pass). Write `none` when the whole scope was reviewed.
+
+```
+### Unexamined areas (<count>)
+
+- <area> — <reason>
+```
+
 ### Suggest annotations
 
 For each covered or partially covered chunk, suggest the exact `(spec)` annotation to add and where to add it.
@@ -234,11 +252,11 @@ Add to <file>:<line>:
 
 ### Reverse coverage (code → spec)
 
-After the forward pass, perform a reverse pass over the implementation files discovered during search.
+After the forward pass, perform a reverse pass over every implementation file in the reviewed scope: the changed implementation files for a change, or the in-scope implementation files for a project audit. This includes files that matched no spec chunk, since a new command in a new file is exactly the behavior this pass exists to find.
 
 Deduplicate implementation files before scanning them.
 
-For each file that was identified as implementing a spec chunk, scan it for behaviors that are:
+For each such file, scan it for behaviors that are:
 - **User-visible or have external side effects** — writes files, makes network calls, modifies system state, changes OS configuration
 - **Non-trivial** — not boilerplate serialization, not logging, not error wrapping
 
@@ -274,7 +292,7 @@ Repeated implementations of the same significant behavior encountered during rev
   suggested: consolidate, share the implementation, or add spec rationale if duplication is intentional
 ```
 
-Also scan test files discovered during search. Flag tests that verify **distinct user-visible behaviors** not covered by any spec chunk. Ignore tests that cover error handling, edge cases, or implementation-level defensive checks — these don't warrant spec entries. Report these separately at lower priority:
+Also scan the test files in the reviewed scope. Flag tests that verify **distinct user-visible behaviors** not covered by any spec chunk. Ignore tests that cover error handling, edge cases, or implementation-level defensive checks — these don't warrant spec entries. Report these separately at lower priority:
 
 ```
 ### Tests without spec (<count>)

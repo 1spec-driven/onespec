@@ -60,7 +60,12 @@ Classify headings that are purely structural — umbrella sections whose normati
 
 ### Scope and search strategy
 
-Limit review work to source code files and Markdown files in the workspace.
+State the scope and how you selected it. Limit review work to source code files and Markdown files in the workspace, and keep the checkout unchanged: write no files and change no git state.
+
+- **For a change**, list the changed files first, independently of any spec match, and check each file's significant observable behavior against the relevant specs, including files that no spec search matched.
+- **For a project audit** (no git context, or a request for the whole workspace), list the in-scope implementation and test files and check them the same way.
+
+Report the areas you did not examine, and count coverage only within the scope you reviewed.
 
 Ignore generated, vendored, dependency, build, cache, coverage, lockfile, and binary outputs unless the user explicitly asks to include them.
 
@@ -90,7 +95,7 @@ When a prompt asks for refinement gaps, use these categories:
 
 Always report full counts for each section.
 
-When a section would contain more than 10 items, show the 10 most important examples and summarize the remainder as omitted items.
+When a section would contain more than 10 items, show the 10 most important examples and summarize the remainder as omitted items. When `onewrap` runs the review, or a person must waive gaps, list every blocker (each gap, refinement gap and implementation without spec) in full: the author sees every gap they are asked to waive.
 
 ## Rules
 

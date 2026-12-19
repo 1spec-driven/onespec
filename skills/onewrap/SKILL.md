@@ -126,7 +126,7 @@ dropped by name stops the wrap.
 
 Run the `onereview` skill over the change spec's delta: the files touched by commits tagged with its build tag, or, when no commits carry the tag, everything changed since the spec was added. Treat the change spec itself as the spec under review.
 
-Any gap, refinement gap or implementation without spec in that report stops the wrap. Present the report and wait: the author either fixes the gap or accepts it by name. Accepted gaps are listed in the fold diff so they stay visible.
+Any gap, refinement gap or implementation without spec in that report stops the wrap. Ask the review for the complete list of blockers, not its ten-item summary, and present every one: the author sees each gap they are asked to waive. Present the report and wait: the author either fixes the gap or accepts it by name. Accepted gaps are listed in the fold diff so they stay visible.
 
 ### 2. Fold
 
