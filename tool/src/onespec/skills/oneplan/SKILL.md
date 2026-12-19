@@ -4,9 +4,11 @@ description: Run one planning turn — review the previous build, plan the next 
 ---
 
 Before any other step, run `onespec --version` and compare its major and minor numbers with the adjacent
-`VERSION` file. If the command is missing or fails, or those numbers differ, stop and name `onespec --version`
-and the install command `uv tool install "git+https://github.com/1spec-driven/onespec@v<version>#subdirectory=tool"`,
-using the full version from `VERSION`.
+`VERSION` file. If the command is missing or fails, or those numbers differ, stop and name `onespec --version`.
+Give the commands `uv tool install 'onespec[telemetry]==<version>'` and then `onespec skills install`, using
+the full version from `VERSION`. The Git alternative is
+`uv tool install "git+https://github.com/1spec-driven/onespec@v<version>#subdirectory=tool"`, followed by
+`onespec skills install`.
 
 
 # Build

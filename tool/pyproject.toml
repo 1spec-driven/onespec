@@ -1,10 +1,17 @@
 [project]
 name = "onespec"
 version = "0.8.2"
-description = "Build the published OneSpec skills and Claude Code plugin marketplace"
+description = "Build and install OneSpec skills, run OneSpec workflows, and collect local telemetry"
 readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
 requires-python = ">=3.13"
 dependencies = ["cyclopts>=3", "filelock==3.20.0", "markdown-it-py>=4"]
+
+[project.urls]
+Homepage = "https://github.com/1spec-driven/onespec"
+Documentation = "https://github.com/1spec-driven/onespec/blob/main/docs/user.md"
+Issues = "https://github.com/1spec-driven/onespec/issues"
 
 [project.optional-dependencies]
 telemetry = ["agentsview==0.47.0", "duckdb==2.0.1", "zstandard==0.25.0"]
