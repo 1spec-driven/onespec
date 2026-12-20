@@ -1,6 +1,6 @@
 [project]
 name = "onespec"
-version = "0.9.3"
+version = "0.9.4"
 description = "Build and install OneSpec skills, run OneSpec workflows, and collect local telemetry"
 readme = "README.md"
 license = "MIT"
@@ -20,8 +20,17 @@ telemetry = ["agentsview==0.47.0", "duckdb==2.0.1", "zstandard==0.25.0"]
 onespec = "onespec.cli:app"
 
 [build-system]
-requires = ["uv_build>=0.14.0,<0.15.0"]
-build-backend = "uv_build"
+requires = ["hatchling>=1.33,<2"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["onespec"]
+
+[tool.hatch.build.targets.wheel.force-include]
+"skills" = "onespec/skills"
+
+[tool.hatch.build.targets.sdist]
+include = ["/onespec", "/skills", "/LICENSE", "/README.md", "/pyproject.toml"]
 
 [tool.ruff.lint]
 extend-select = ["PLC0415", "ANN"]

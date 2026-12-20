@@ -20,7 +20,6 @@ _SHARED_LINK = re.compile(r"\]\(\.\./_shared/([^)\s]+)\)")
 _RELATIVE_LINK = re.compile(r"\]\((?![a-z]+:|#)([^)\s]+)\)")
 _VERSION = re.compile(r"\d+\.\d+\.\d+\n")
 _FRONTMATTER = re.compile(r"\A---[ \t]*\n(.*?)^---[ \t]*(?:\n|$)", re.MULTILINE | re.DOTALL)
-_INSTALL_DOCS = {"README.md", "docs/user.md"}
 
 
 @dataclass
@@ -99,8 +98,8 @@ def resolve_includes(text: str, base_dir: Path) -> str:
 
 
 def _skills_source_dir() -> Path:
-    """onespec/skills/, in the product root above tools/onespec/src/onespec/."""
-    return Path(__file__).resolve().parents[4] / "skills"
+    """Skill sources in the factory root above impl/onespec/."""
+    return Path(__file__).resolve().parents[2] / "skills"
 
 
 def load_skill(name: str, skills_dir: Path | None = None) -> Skill:
@@ -139,7 +138,7 @@ def packaged_skills_dir() -> Path:
     packaged = Path(__file__).resolve().with_name("skills")
     if packaged.is_dir():
         return packaged
-    return _skills_source_dir().parent / "impl/tool/src/onespec/skills"
+    return packaged.parent.parent / "skills"
 
 
 def skill_names(skills_dir: Path | None = None) -> list[str]:
@@ -347,7 +346,7 @@ def _validate_link(skill: str, relative: str, target: object, targets: set[str])
 
 
 def _published_files(root: Path) -> dict[str, bytes]:
-    """Read the generated payload, excluding the license, diagrams and Finder metadata."""
+    """Read the generated payload alongside any stray files in the output."""
     if not root.exists():
         return {}
     if not root.is_dir():
@@ -358,59 +357,29 @@ def _published_files(root: Path) -> dict[str, bytes]:
 
     files: dict[str, bytes] = {}
     for directory, subdirs, names in root.walk(on_error=report_error):
+        if directory == root:
+            subdirs[:] = [name for name in subdirs if name not in {"onespec", ".github", "docs", "dist"}]
         for name in names:
-            path = directory / name
-            relative = path.relative_to(root).as_posix()
-            if relative.startswith("docs/") and relative not in _INSTALL_DOCS:
+            if name == ".DS_Store" or (
+                directory == root and name in {"LICENSE", "README.md", "pyproject.toml"}
+            ):
                 continue
-            if name != ".DS_Store" and relative != "LICENSE" and path.is_file():
-                files[relative] = path.read_bytes()
+            path = directory / name
+            if path.is_file():
+                files[path.relative_to(root).as_posix()] = path.read_bytes()
     return files
-
-
-def plan_release_files(output_dir: Path, version: str, package_versions: list[BuiltFile],
-                       skills: list[Skill]) -> list[BuiltFile]:
-    """Stage the installable Python package and the documentation for its tag."""
-    product = _skills_source_dir().parent
-    tool = product / "tools/onespec"
-    source_dir = tool / "src"
-    if not source_dir.is_dir():
-        raise FileNotFoundError(f"missing tool source directory: {source_dir}")
-    manifest = next(file.content for file in package_versions if file.path == tool / "pyproject.toml")
-    files = [
-        BuiltFile(output_dir / "tool/pyproject.toml", manifest),
-        BuiltFile(output_dir / ".github/workflows/release.yml", (tool / "release.yml").read_text(encoding="utf-8")),
-    ]
-    for source in [tool / "README.md", tool / "LICENSE", *sorted(source_dir.rglob("*"))]:
-        if "__pycache__" in source.parts or source.suffix in {".pyc", ".pyo"} or source.name == ".DS_Store":
-            continue
-        if source.is_dir():
-            continue
-        relative = source.relative_to(tool)
-        files.append(BuiltFile(output_dir / "tool" / relative, source.read_text(encoding="utf-8", newline="")))
-    files.extend(_plan_skill_files(output_dir / "tool/src/onespec/skills", skills, version=version))
-    for relative in sorted(_INSTALL_DOCS):
-        source = product / "impl" / relative
-        files.append(BuiltFile(output_dir / relative, source.read_text(encoding="utf-8")))
-    return files
-
-
-def write_release_files(output_dir: Path, files: list[BuiltFile], *, dry_run: bool, quiet: bool = False) -> None:
-    tool = output_dir / "tool"
-    if not dry_run and tool.exists():
-        shutil.rmtree(tool)
-    _write_files(files, dry_run=dry_run, quiet=quiet)
 
 
 def check_build(output_dir: Path, *, skills: list[Skill], version: str, package_versions: list[BuiltFile]) -> list[str]:
-    """Build a fresh payload and report every difference from the selected tree."""
+    """Compare generated files and check the versions in the authored manifests."""
     with TemporaryDirectory(prefix="onespec-build-") as temp:
         fresh = Path(temp)
         assemble_claude_plugin(output_dir=fresh, skills=skills, version=version, quiet=True)
-        write_release_files(fresh, plan_release_files(fresh, version, package_versions, skills), dry_run=False, quiet=True)
         expected = _published_files(fresh)
     actual = _published_files(output_dir)
     return [
+        *(f"stale: {file.path}" for file in package_versions
+          if file.path.read_text(encoding="utf-8") != file.content),
         *(f"missing: {path}" for path in sorted(expected.keys() - actual.keys())),
         *(f"extra: {path}" for path in sorted(actual.keys() - expected.keys())),
         *(f"stale: {path}" for path in sorted(expected.keys() & actual.keys()) if actual[path] != expected[path]),
@@ -471,7 +440,7 @@ def built_skills_differ(output_dir: Path, skills: list[Skill]) -> bool:
 
 def check_sources(root: Path | None = None) -> None:
     """Fail when ruff reports findings in the onespec tool's sources, or cannot run."""
-    root = Path(__file__).resolve().parents[2] if root is None else root
+    root = Path(__file__).resolve().parents[1] if root is None else root
     try:
         result = subprocess.run([sys.executable, "-m", "ruff", "check", "--no-cache", "--quiet", "."], cwd=root,
                                 capture_output=True, text=True, check=False)
@@ -483,7 +452,7 @@ def check_sources(root: Path | None = None) -> None:
 
 def guide_diagram_source() -> Path:
     """Colorless user-guide diagram, docs/diagrams/levels.dot in the product root."""
-    return Path(__file__).resolve().parents[4] / "docs" / "diagrams" / "levels.dot"
+    return Path(__file__).resolve().parents[2] / "docs" / "diagrams" / "levels.dot"
 
 
 def graphviz_install_command() -> str:
@@ -565,7 +534,7 @@ def assemble_claude_plugin(
 def plan_package_versions(version: str, *, bump_source: bool = False) -> list[BuiltFile]:
     """Validate package manifests and plan their shared version before any writes."""
     root = _skills_source_dir().parent
-    manifests = ["tools/onespec/pyproject.toml", "tools/usersim/package.json"]
+    manifests = ["impl/pyproject.toml", "tools/usersim/package.json"]
     if bump_source:
         manifests.insert(0, "pyproject.toml")
     files: list[BuiltFile] = []

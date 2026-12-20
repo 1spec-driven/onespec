@@ -301,10 +301,8 @@ def build(
         if bump_source:
             version = next_version
         package_versions = _build.plan_package_versions(version, bump_source=bump_source)
-        release_files = _build.plan_release_files(output_dir, version, package_versions, skills)
         with _build.removed_on_failure(output_dir):
             assemble_claude_plugin(output_dir=output_dir, skills=skills, dry_run=dry_run, version=version)
-            _build.write_release_files(output_dir, release_files, dry_run=dry_run)
             if diagrams is not None:
                 write_guide_diagrams(output_dir, diagrams, dry_run=dry_run)
             _build.write_package_versions(package_versions, dry_run=dry_run)

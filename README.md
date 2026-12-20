@@ -15,7 +15,7 @@ A lightweight spec-driven development toolkit for a developer working with codin
 
 `onepatch`, `oneplan` and `onebuild` work without a spec graph; adopt them first and grow into the rest.
 
-The [user guide](docs/user.md) explains the concepts and the build loop.
+The [user guide](https://github.com/1spec-driven/onespec/blob/main/docs/user.md) explains the concepts and the build loop.
 
 ## Install the skills
 
@@ -26,7 +26,7 @@ uv tool install onespec
 onespec skills install
 ```
 
-To also get telemetry (`onespec tele`: usage, cost and comparisons across Builders), install the `telemetry` extra instead. [Local telemetry setup](docs/user.md#local-telemetry-setup) explains the rest.
+To also get telemetry (`onespec tele`: usage, cost and comparisons across Builders), install the `telemetry` extra instead. [Local telemetry setup](https://github.com/1spec-driven/onespec/blob/main/docs/user.md#local-telemetry-setup) explains the rest.
 
 ```sh
 uv tool install 'onespec[telemetry]'
@@ -38,7 +38,7 @@ To upgrade later, run `uv tool upgrade onespec` and then `onespec skills install
 You can also install the command from Git and use its packaged skills. The repository's `main` branch is always the latest release.
 
 ```sh
-uv tool install "git+https://github.com/1spec-driven/onespec#subdirectory=tool"
+uv tool install "git+https://github.com/1spec-driven/onespec"
 onespec skills install
 ```
 

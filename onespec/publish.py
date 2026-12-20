@@ -27,7 +27,7 @@ def _ensure_commit(root: Path, target: str, commit: str) -> None:
 
 
 def _release_tag(root: Path, head: str, tag: str | None) -> str:
-    manifest = f'{_PREFIX}/tool/pyproject.toml'
+    manifest = f'{_PREFIX}/pyproject.toml'
     package = tomllib.loads(_git(root, 'show', f'{head}:{manifest}').stdout).get('project')
     version = package.get('version') if isinstance(package, dict) else None
     if not isinstance(version, str) or not re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+', version):

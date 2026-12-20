@@ -12,9 +12,6 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-    defaults:
-      run:
-        working-directory: tool
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -37,10 +34,10 @@ jobs:
               raise SystemExit(f'Release tag {tag} differs from package version {version}')
           PY
       - name: Build distributions
-        run: uv build --python 3.13 --out-dir ../dist
+        run: uv build --python 3.13 --out-dir dist
       - name: Check both distributions install and report the release version
         run: |
-          for distribution in ../dist/*.whl ../dist/*.tar.gz; do
+          for distribution in dist/*.whl dist/*.tar.gz; do
             version=$(uv run --isolated --no-project --python 3.13 --with "$distribution" onespec --version)
             test "v$version" = "$GITHUB_REF_NAME"
             printf '%s reports %s\n' "$distribution" "$version"

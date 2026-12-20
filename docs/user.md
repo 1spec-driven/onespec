@@ -40,7 +40,7 @@ To upgrade later, run `uv tool upgrade onespec` and then `onespec skills install
 You can also install the command from Git and use its packaged skills. The repository's `main` branch is always the latest release.
 
 ```sh
-uv tool install "git+https://github.com/1spec-driven/onespec#subdirectory=tool"
+uv tool install "git+https://github.com/1spec-driven/onespec"
 onespec skills install
 ```
 
