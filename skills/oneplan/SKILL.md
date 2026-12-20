@@ -96,6 +96,11 @@ are a visible configuration error; do not silently choose one.
 - `builder: self | <Builder name>`, default `self`: select who executes `onebuild`.
   OnePlan reads settings but does not dispatch a Builder.
 
+A project can also declare `unit tests: <command>`, `integration tests: <command>`, and
+`integration tests run: end of build | every patch | never` in its agent instructions. Each key is
+optional. Dispatch reports the resolved test policy for self execution and passes it to a delegated
+Builder. Integration tests default to `end of build`.
+
 The retired `build_logs` setting is an error. Builder logs live in the OneSpec log directory.
 
 Use `builder: <name>` as the invocation override. OneBuild passes it as `onespec dispatch --builder <name>`.

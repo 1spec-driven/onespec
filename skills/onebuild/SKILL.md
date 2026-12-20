@@ -92,7 +92,8 @@ for it before a retry. Apply this rule with both author-item and checkpoint-comm
    helper error and stop; never fall back to self after a failed dispatch.
 
    If the result says `builder: self`, use the task's `log: <path>` when present and
-   the helper's `build_log` otherwise. Pass `--redo <n>` to the helper for a redo.
+   the helper's `build_log` otherwise. Read the resolved `test_policy` from dispatch. Pass `--redo <n>`
+   to the helper for a redo.
    Otherwise the helper starts the
    selected Builder through the configured launcher with a task naming this `onebuild`
    by absolute path, the change spec, build ID, log path and `builder: self` to prevent a loop.
@@ -125,6 +126,12 @@ for it before a retry. Apply this rule with both author-item and checkpoint-comm
    - A live/external step that comes back denied, unavailable, or not-authorized — or whose claimed effect cannot be observed — is a blocker even with a green suite. Report it to the author verbatim and stop: do not commit this patch, do not start later patches — that report is the deliverable. Don't route around it: no silent continue, no "pending"/"skipped" status, no marking the patch done, no synthetic proof. Blocked ≠ done; the author decides next.
    - For user-facing work: check against mature desktop software quality, treat library defaults as implementation details, verify new limits at the limit, map tests across affected workflows and failure paths, and document non-default product choices in the change spec.
 
+
+   Run the declared unit-test command before each patch commit. Run the declared integration-test command
+   before each patch commit when the policy says `every patch`. For a suite without a declared command,
+   follow the project's own test instructions. A project can omit the entire settings section or agent
+   instructions file.
+
 4. **Update status**  mark the current patch checkbox `[x]` in the build plan. Leave it unchecked if blocked.
 5. **Commit** in one atomic step. Copy the current patch's `<TAG><n>.<k>: <title>`
    verbatim from the change spec's build record as the commit subject, including its goal
@@ -147,8 +154,10 @@ is a build not delivered.
    report it without answering or routing around it. Run any additional build checks named in the plan. Reuse recorded results for the same
    check on unchanged inputs.
 
-   Follow the project's test instructions for build acceptance. Reuse recorded live exercises when the checked
-   inputs are unchanged.
+   Run the declared integration-test command at the end of the build by default. With `every patch`, reuse
+   its result from the last patch when the checked inputs are unchanged. With `never`, omit that suite.
+   Follow the project's test instructions for any suite without a declared command. Reuse recorded live
+   exercises when the checked inputs are unchanged.
 7. **Record final acceptance through `onespec log write`.** Record command, head, tree, verdict, counts
    and evidence path, together with the per-check outcomes.
    Place quoted command output in the evidence file the line names. Keep

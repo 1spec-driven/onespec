@@ -71,6 +71,10 @@ else:
 
 _MAX_INPUT_BYTES = 1024 * 1024
 _KEYS = ('review', 'builder')
+_TEST_POLICY_KEYS = ('unit tests', 'integration tests', 'integration tests run')
+_PROJECT_KEYS = '|'.join((*_KEYS, *_TEST_POLICY_KEYS, 'build_logs'))
+_PROJECT_SETTING = re.compile(rf'(?m)^[ \t]*(?:-[ \t]*)?({_PROJECT_KEYS}):[ \t]*([^\n]*)')
+_INTEGRATION_TIMINGS = ('end of build', 'every patch', 'never')
 _REVIEW_TIMEOUT = 30 * 60
 _MAX_REVIEW_BYTES = 1024 * 1024
 _MAX_REVIEW_LOCATIONS = 100
@@ -108,10 +112,18 @@ def _project_settings(cwd: Path) -> dict[str, str]:
             section = re.split(r'(?m)^#{1,2} ', text[heading.end():], maxsplit=1)[0]
             if re.search(r'(?m)^\s*(?:-\s*)?executor:', section):
                 raise ValueError(f'Retired executor: setting in {path}; use builder:.')
-            for key, value in re.findall(r'(?m)^[ \t]*(?:-[ \t]*)?(review|builder|build_logs):[ \t]*([^\n]*)', section):
+            for key, value in _PROJECT_SETTING.findall(section):
                 if key == 'build_logs':
                     builder_settings({key: value}, path)
-                value = value.strip().strip('`')
+                value = value.strip()
+                if key in _TEST_POLICY_KEYS:
+                    if len(value) >= 2 and value.startswith('`') and value.endswith('`'):
+                        value = value[1:-1]
+                    if key == 'integration tests run' and value not in _INTEGRATION_TIMINGS:
+                        raise ValueError(f'Unsupported {key} setting in {path}: {value!r}. '
+                                         f'Use {", ".join(_INTEGRATION_TIMINGS)}.')
+                else:
+                    value = value.strip('`')
                 if key in local and local[key] != value:
                     raise ValueError(f'Conflicting OneSpec {key} settings in {directory}; reconcile AGENTS.md and CLAUDE.md.')
                 local[key] = value
@@ -204,7 +216,7 @@ def _check_default_launcher() -> None:
 
 def launch(spec: Path, *, skill: Path, builder: str | None = None, executor: str | None = None, config: Path | None = None,
            cwd: Path | None = None, name: str | None = None, redo: int = 0,
-           archive: Path | None = None, muse_settings: Path | None = None) -> dict[str, str]:
+           archive: Path | None = None, muse_settings: Path | None = None) -> dict[str, str | dict[str, str]]:
     if executor is not None:
         raise ValueError('Retired executor: invocation override; use builder: (or --builder instead of --executor).')
     cwd = Path.cwd() if cwd is None else cwd
@@ -227,7 +239,9 @@ def launch(spec: Path, *, skill: Path, builder: str | None = None, executor: str
     configured = builder_settings(configured, location)
     settings.update({key: configured[key] for key in _KEYS if key in configured})
     project_settings = _project_settings(cwd)
-    settings.update(project_settings)
+    settings.update({key: project_settings[key] for key in _KEYS if key in project_settings})
+    test_policy = {key: project_settings[key] for key in _TEST_POLICY_KEYS if project_settings.get(key)}
+    test_policy.setdefault('integration tests run', _INTEGRATION_TIMINGS[0])
     override = {}
     if builder is not None:
         override['builder'] = builder
@@ -236,8 +250,9 @@ def launch(spec: Path, *, skill: Path, builder: str | None = None, executor: str
     selected = settings['builder']
     log_path = build_log_path(cwd, build, redo, archive=archive)
     table = builder_tables(data, location)
+    delivery = {'build': build, 'builder': selected, 'build_log': str(log_path), 'test_policy': test_policy}
     if selected == 'self':
-        return {'build': build, 'builder': 'self', 'build_log': str(log_path)}
+        return delivery
     definition = select_builder(selected, table, location)
     identity = definition.agent.identify_launch(definition.words, muse_settings)
     unattended = definition.agent.unattended_args
@@ -253,6 +268,7 @@ def launch(spec: Path, *, skill: Path, builder: str | None = None, executor: str
     name = name or 'onebuild-' + uuid.uuid4().hex[:12]
     task = (f'Execute build {build}: apply the onebuild skill at {json.dumps(str(skill.resolve()))} to the change spec '
             f'{json.dumps(str(spec.resolve()))}.\nbuilder: self\nterminal: {name}\nlog: {log_path}')
+    task += '\nOneSpec test policy:\n' + '\n'.join(f'{key}: {value}' for key, value in test_policy.items())
     if is_redo(redo):
         task += (f'\nredo: {redo}\nPrint the start line exactly: OneSpec build: {build} redo={redo}'
                  '\nSkip every live step in the original plan. A redo repeats code work only; '
@@ -279,9 +295,8 @@ def launch(spec: Path, *, skill: Path, builder: str | None = None, executor: str
         raise RuntimeError(f'Builder launcher exited with status {result.returncode} for {name}. Inspect its output and any remaining terminal before retrying.')
     if identity is not None:
         _record_launch(archive_directory() if archive is None else archive, name, identity)
-    return {'build': build, 'builder': selected, 'terminal': name,
+    return {**delivery, 'terminal': name,
             'program': program.executable, 'environment': program.environment,
-            'build_log': str(log_path),
             **({'model': identity.model, 'effort': identity.effort} if identity is not None else {}),
             'permissions': permissions}
 
