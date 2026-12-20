@@ -379,7 +379,10 @@ def plan_release_files(output_dir: Path, version: str, package_versions: list[Bu
     if not source_dir.is_dir():
         raise FileNotFoundError(f"missing tool source directory: {source_dir}")
     manifest = next(file.content for file in package_versions if file.path == tool / "pyproject.toml")
-    files = [BuiltFile(output_dir / "tool/pyproject.toml", manifest)]
+    files = [
+        BuiltFile(output_dir / "tool/pyproject.toml", manifest),
+        BuiltFile(output_dir / ".github/workflows/release.yml", (tool / "release.yml").read_text(encoding="utf-8")),
+    ]
     for source in [tool / "README.md", tool / "LICENSE", *sorted(source_dir.rglob("*"))]:
         if "__pycache__" in source.parts or source.suffix in {".pyc", ".pyo"} or source.name == ".DS_Store":
             continue
