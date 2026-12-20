@@ -147,10 +147,8 @@ is a build not delivered.
    report it without answering or routing around it. Run any additional build checks named in the plan. Reuse recorded results for the same
    check on unchanged inputs.
 
-   When the project splits patch and release suites, run its patch suite for normal build acceptance and add its
-   release suite before publishing a release. In OneSpec, `uv run pytest` selects the patch suite and
-   `uv run pytest -m release` selects the release suite. Reuse recorded live exercises when the checked inputs
-   are unchanged.
+   Follow the project's test instructions for build acceptance. Reuse recorded live exercises when the checked
+   inputs are unchanged.
 7. **Record final acceptance through `onespec log write`.** Record command, head, tree, verdict, counts
    and evidence path, together with the per-check outcomes.
    Place quoted command output in the evidence file the line names. Keep
