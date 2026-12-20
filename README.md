@@ -22,14 +22,14 @@ The [user guide](docs/user.md) explains the concepts and the build loop.
 Install the command and its matching skills with uv.
 
 ```sh
-uv tool install 'onespec[telemetry]==0.9.1'
+uv tool install 'onespec[telemetry]==0.9.2'
 onespec skills install
 ```
 
 You can also install the command from Git and use its packaged skills.
 
 ```sh
-uv tool install "git+https://github.com/1spec-driven/onespec@v0.9.1#subdirectory=tool"
+uv tool install "git+https://github.com/1spec-driven/onespec@v0.9.2#subdirectory=tool"
 onespec skills install
 ```
 
