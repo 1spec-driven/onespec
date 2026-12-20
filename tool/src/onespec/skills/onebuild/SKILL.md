@@ -109,9 +109,13 @@ for it before a retry. Apply this rule with both author-item and checkpoint-comm
 1. **Implement** the patch. Stay within its planned scope.
 2. **Verify** the patch's invariant. Run its focused tests and the project's required gates before delivery.
    For testable behavior, use an existing test that fails before the patch and passes after. Add a case
-   when coverage is missing. A live claim needs an observation of the actual external effect. Build fixtures
-   from a sample captured on the path the claim covers, such as a dispatched session or a project in a
-   repository subdirectory. Reuse live evidence while the checked inputs are unchanged.
+   when coverage is missing. Green is necessary but not sufficient: a live claim needs an observation of the
+   actual external effect, and a synthetic stand-in proves the handler, not the claim. This holds equally when
+   the patch depends on anything the repository does not control, such as another tool's logs or an API's
+   responses. Build fixtures from a sample captured on the path the claim covers, such as a dispatched session
+   or a project in a repository subdirectory. Reuse live evidence while the checked inputs are unchanged. Judge
+   against the planned claim, not a narrowed post-hoc claim. If the real effect cannot be observed as true
+   (never attempted, inconclusive, or denied), stop before commit: missing proof is a block, not a skip.
 3. **Pre-commit checks**:
    - Confirm the worktree contains only the intended patch scope.
    - Every changed line traces to the patch's stated invariant or to machinery that invariant requires (imports, type plumbing, test setup). A line that traces to neither belongs to another patch: move it out, or report it to the author before committing.
@@ -138,7 +142,7 @@ is a build not delivered.
    when the project requires a green suite at every commit. Pin command, head, tree, script sha,
    environment and host in the evidence file. When the project's agent instructions declare checkpoint commands, use
    its accept command unchanged: it asks nothing. An unanswered required action stops the run;
-   report it and pause. Run any additional build checks named in the plan. Reuse recorded results for the same
+   report it without answering or routing around it. Run any additional build checks named in the plan. Reuse recorded results for the same
    check on unchanged inputs.
 7. **Record final acceptance through `onespec log write`.** Record command, head, tree, verdict, counts
    and evidence path, together with the per-check outcomes.
