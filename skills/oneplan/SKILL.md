@@ -81,69 +81,20 @@ A finished change spec is a record of what was built, not a plan: plan from this
 
 # Build Cycle
 
-One cycle turn covers Steps 1–3 below and ends at the author checkpoint. Execution (`onebuild`) runs between checkpoints, possibly by a different agent, so both the build record and the approved plan must be self-contained in the change spec.
+One planning turn reviews the previous build, plans the next build when work remains, and ends at
+the author checkpoint in Step 4. Execution (`onebuild`) runs between checkpoints, possibly by a different
+agent. Keep the build record and approved plan self-contained in the change spec.
 
-## OneSpec settings
+Load the guidance that applies to the current turn.
 
-Resolve each key independently: invocation > project agent instructions > system config > default.
-Read a `## OneSpec settings` section in the project's `AGENTS.md` or `CLAUDE.md`, one key per
-line, for example `- review: always` and `- builder: muse`. Conflicting project declarations
-are a visible configuration error; do not silently choose one.
-
-- `review: always | on-demand | never`, default `on-demand`: run the maintainability checklist
-  on every review, only when requested, or never by default. An explicit `/oneplan review`
-  forces it once regardless of the other settings.
-- `builder: self | <Builder name>`, default `self`: select who executes `onebuild`.
-  OnePlan reads settings but does not dispatch a Builder.
-
-A project can also declare `unit tests: <command>`, `integration tests: <command>`, and
-`integration tests run: end of build | every patch | never` in its agent instructions. Each key is
-optional. Dispatch reports the resolved test policy for self execution and passes it to a delegated
-Builder. Integration tests default to `end of build`.
-
-The retired `build_logs` setting is an error. Builder logs live in the OneSpec log directory.
-
-Use `builder: <name>` as the invocation override. OneBuild passes it as `onespec dispatch --builder <name>`.
-
-Configuration is optional. Read overrides from `$ONESPEC_CONFIG` when set. Otherwise read `onespec/config.toml` under the
-platform's standard user config directory: macOS `~/Library/Application Support`, Linux
-`$XDG_CONFIG_HOME` or `~/.config`, Windows `%APPDATA%`. Settings live in `[settings]`.
-The built-in Builders are `claude`, `codex`, `muse`, `grok` and `cursor`. Use `onespec builders`
-to see every Builder's source and installation status, including the executable path when found.
-A same-named `[builders.<name>]` table replaces the whole built-in Builder. Each table names its
-`agent`. Omit `model` or `effort` to use the agent's defaults. Cursor requires a model when setting effort.
-Use an `args` array for additional arguments and an `env` table for Builder environment variables.
-The Builder's `command` field is retired.
-Dispatch starts Claude, Codex, Grok and Muse without approval prompts or an agent sandbox.
-It reports `permissions: unrestricted (no prompts, no sandbox)` for those Builders. Cursor
-runs with its own permissions. Existing Codex Builder tables may keep `permissions = "codex"`
-for compatibility. Dispatch uses the same arguments for Codex with or without that setting.
-Optional `[review] command` selects one fixed reviewer agent for maintainability checks, as a
-template with `{prompt}` once as a separate argument, for example
-`claude -p --model claude-sonnet-5-5 {prompt}`. It runs as that agent normally runs, with its own
-instructions, skills and permissions. The retired `model` setting is a visible error naming
-`command`. Setup and dispatch validate the template before starting work. The reviewer has a
-30-minute timeout and a 1 MiB output limit, which its prompt states; a failed command is a visible
-error. The reviewer ends with `onespec-review result=complete` or
-`onespec-review result=incomplete note=<what was not checked>`. Record `checklist=ran` with counts
-only for a review the helper reports as `review=complete`; otherwise record `checklist=skipped`.
-Each `[launcher]` entry replaces its own template. The defaults use programs on `PATH`.
-
-- `command` uses `onespec launch hc --name {name} --cwd {cwd} {builder_command} {task}`.
-- `wait` uses `hc wait {name}`.
-- `close` uses `hc kill {name}`.
-- `which` uses `hc exec which {program}`. With no `hc` program and no `which` override, check the current `PATH`.
-
-The default launch requires `hc ls` to succeed within ten seconds. If it fails, install `hc`,
-configure `[launcher]`, or use `builder: self`. Dispatch requires the selected Builder to be installed.
-Templates name a program first and run without a shell. Invalid templates fail before any command starts.
-A missing default file supplies defaults. An explicitly selected missing file, unreadable or
-invalid TOML, an unsupported review value or a malformed selected Builder is a visible error.
-Read and validate the needed configuration before starting any Builder.
-
-The package ships model prices with a source and date for each entry. A `[prices."<model>"]`
-table replaces that model's entire entry.
-
+- Read [OneSpec settings](settings.md) when resolving an invocation override, settings in
+  project instructions or system configuration, or a `/oneplan review` request. Otherwise use
+  `review: on-demand` and `builder: self`.
+- Follow [Terminal hand-off](terminal-hand-off.md) when watching a delegated Builder or
+  resuming an existing watch. Start with this guidance when resuming a watch.
+- Read [Relaunching a Builder](relaunch.md) when the Builder stopped with unfinished work.
+- Read [Checkpoint commands](checkpoint-commands.md) when the project's agent instructions declare
+  role-specific checkpoint commands.
 
 ## Author checkpoint
 
@@ -183,34 +134,6 @@ The author approves the plan at the checkpoint or by invoking
 `<TAG><n>: Approve the plan` before dispatch or the first patch.
 When that approval is already committed, preserve it without an empty commit. Preserve an already-approved build's grants and answer conditions.
 
-## Relaunching a Builder
-
-When a Builder gets stuck and only the author can act, the Planner writes the author item for the
-unplanned checkpoint.
-The Planner reads the Builder log file and new commits when it stops, relaunches when it made progress,
-and raises the issue with the author when it did not. Before starting a replacement, dispatch reads that
-build's log and closes each terminal named by an `event=start` line through `launcher.close`. If the close
-command is missing or fails, dispatch warns and continues. Relaunch as often as progress needs, with no
-limit; an operation's attempt cap still applies across relaunches.
-
-The Planner records plan and review reports around the build, the Builder commits and records execution,
-and the author writes answers at the checkpoint.
-
-## Terminal hand-off
-
-For a dispatched build, use `onespec dispatch --wait <terminal> --seconds <n>`.
-The helper accepts 0–3600 seconds and uses optional `launcher.wait`, with `{name}` exactly once as a separate
-argument. It waits for actual terminal completion with a timeout; timeout is not completion. A nonzero wait
-exit or startup failure is a visible error. It terminates and reaps only its own wait process on timeout or
-failure, leaving the Builder alone. Use a wait-only command, never one that launches work.
-
-First check that the host can run a background command and resume this agent on completion. When supported,
-start a bounded wait and report its duration; on a limit, re-arm while the Builder is active. Without that host
-facility or without `launcher.wait`, say "I am not watching" and report the terminal name. Do not claim a
-watch started when it did not. Do not watch the author's answers. When you observe a watched Builder finish,
-continue directly into OnePlan's review and next-build planning in the same turn. End that turn at the author
-checkpoint. For an unwatched build, review the delivery at the next OnePlan invocation.
-
 ## Review evidence
 
 Plan a clause that observes the reviewing OnePlan's own report lines as the next review's
@@ -232,18 +155,6 @@ Count an attempt when the operation starts, including an operation that fails, a
 for it before a retry. Apply this rule with both author-item and checkpoint-command grants.
 
 
-## Checkpoint commands
-
-Only for projects using checkpoint commands: a project may declare checkpoint commands in its agent instructions (`AGENTS.md`, `CLAUDE.md`), one per role, with `<tag>` standing for the build tag:
-
-- **authorize**: asks the author to authorize the build's costly or outward actions (pushes, paid runs, workflow dispatches) and records the answers. Run at Step 4, once the author approves the plan, in the same sitting as the previous build's review.
-- **accept**: gathers the build's evidence (gates on the committed head, observed live effects) and asks nothing. The Builder runs it at the end of execution; a step that needs an answer the author has not recorded stops it.
-- **review**: runs accept, then asks the author's verification questions about the recorded evidence. Run at Step 4 of the next cycle, before authorize, in the same sitting.
-
-Run the previous build's review and the new build's authorize back to back in the Step 4 sitting. The author's own operations that follow a build, such as the merge and the release, happen before the cycle turn starts. Start authorize and review where the author can answer them, such as a terminal tab the author types in; never answer them on the author's behalf. For all other projects, use the shared Author checkpoint protocol.
-
-An authorization names the action, its scope, and a cap on attempts, for example "dispatch `release.yml` from the PR branch on any head, at most 3 times". A failed attempt is fixed and retried inside that grant without asking again; a new head of the same branch is not a new action. Changing the action, widening its scope, or spending the cap asks the author again.
-
 ## Step 1: Review the previous build
 
 Run the open-item gate on this change spec. If any author items are open,
@@ -258,7 +169,7 @@ Skip if this is the first build of the change spec. The previous build may have 
 - Use the acceptance head and tree and the files listed for each later commit by `onespec inspect`. Reuse the recorded acceptance
   when every later commit changes only files the acceptance command does not read (the build record, other
   change specs and docs, or a release's version), and record those commits and the files they change;
-  re-run only otherwise. Use the build's accept command when the project declares checkpoint commands. It asks nothing; the review questions wait for Step 4. The author has merged and released before the turn starts. Acceptance inherits the live/external rule: green suite alone does not pass a live claim — observe the real effect; missing or denied proof is a block, not a pass. Fix issues and re-verify until it passes, keeping all fixes **uncommitted**.
+  re-run only otherwise. Use the build's accept command when the project declares checkpoint commands. It asks nothing; the review questions wait for Step 4. Acceptance inherits the live/external rule: green suite alone does not pass a live claim — observe the real effect; missing or denied proof is a block, not a pass. Fix issues and re-verify until it passes, keeping all fixes **uncommitted**.
 - Update the previous build's status before planning or presenting the checkpoint. When all patches are
   committed and acceptance passed with every completion item resolved, set
   `Status: implemented <date> (commits <TAG><n>.*)`. When only author verification remains, set
@@ -268,11 +179,9 @@ Skip if this is the first build of the change spec. The previous build may have 
 - For a live step added during review, apply Step 2's outside-repository assumption check
   and record what proved it before requesting authorization.
 - Reflect: if the build seriously drifted from its plan, propose a process change.
-- After the review, run `onespec dispatch --close <terminal>`
-  for each terminal listed by `onespec inspect`. With no `launcher.close`, name the terminals as
-  left open. Report a missing log path from the inspect error. If inspect lists no terminal, say so; never guess a
-  terminal name. A failed close is a visible error; report its output and the terminal to
-  inspect before retrying.
+- If inspect lists a terminal or reports a missing log, follow the
+  [terminal cleanup guidance](terminal-hand-off.md).
+  If inspect lists no terminal, say so without guessing.
 
 ### Record the previous build's assessment
 
@@ -431,10 +340,10 @@ facts about external systems. Do not put the Builder's identity into this line.
 
 ## Step 4: Author checkpoint
 
-Append the proposed build record after the existing builds and before the backlog. Follow Plan approval and keep the proposal uncommitted at the checkpoint. When the project declares checkpoint commands, start one terminal tab for the author that runs the previous build's review and then the new build's authorize, so the author answers everything in one sitting. A failed review answer ends the sitting: rework the plan before asking for authorization. For other projects, read the change spec's author answers at this checkpoint, resolve unclear
+Append the proposed build record after the existing builds and before the backlog. Follow Plan approval and keep the proposal uncommitted at the checkpoint. For a project with checkpoint commands, run the author sitting as described in [Checkpoint commands](checkpoint-commands.md). For other projects, read the change spec's author answers at this checkpoint, resolve unclear
 intent with the author and preserve their conditions. Do not write a separate log or watch the author.
 Keep the plan reviewable in the change spec and chat. After approval, start the named Builder through
-OneBuild or let the author invoke it directly; follow the terminal hand-off when delegated.
+OneBuild or let the author invoke it directly; follow [Terminal hand-off](terminal-hand-off.md) when delegated.
 
 Present in one message: 
 - the previous-build review (acceptance result, any uncommitted fix diff with its verification and a proposed commit message, reflection)
