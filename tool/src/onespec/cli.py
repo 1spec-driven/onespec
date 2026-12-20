@@ -54,6 +54,7 @@ from onespec.ledger import build_completion, read_ledger
 from onespec.meters import collect_meters
 from onespec.metrics import GitCommandError, build_metrics, is_redo
 from onespec.progress import format_progress, spec_progress
+from onespec.publish import publish_release
 from onespec.quota import (
     load_subscriptions,
     quota_reports,
@@ -309,6 +310,19 @@ def build(
     except (ValueError, FileNotFoundError, OSError) as e:
         print(f"onespec build: {e}", file=sys.stderr)
         raise SystemExit(1)
+
+
+@app.command(name='publish')
+def publish_command(tag: str | None = None, *, remote: str = 'public',
+                    first_publish_from: str | None = None, archive_tag: str | None = None) -> None:
+    """Publish the committed impl subtree to public main and its version tag."""
+    try:
+        tag, split = publish_release(Path.cwd(), tag, remote=remote, first_publish_from=first_publish_from,
+                                     archive_tag=archive_tag)
+    except (OSError, ValueError) as error:
+        print(f'onespec publish: {error}', file=sys.stderr)
+        raise SystemExit(1) from error
+    print(f'Published {tag} at {split} to {remote}/main')
 
 
 @tele.command
