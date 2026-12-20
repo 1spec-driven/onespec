@@ -66,7 +66,9 @@ failure, leaving the Builder alone. Use a wait-only command, never one that laun
 First check that the host can run a background command and resume this agent on completion. When supported,
 start a bounded wait and report its duration; on a limit, re-arm while the Builder is active. Without that host
 facility or without `launcher.wait`, say "I am not watching" and report the terminal name. Do not claim a
-watch started when it did not. Do not watch the author's answers. Review the delivered build at the next OnePlan.
+watch started when it did not. Do not watch the author's answers. When you observe a watched Builder finish,
+continue directly into OnePlan's review and next-build planning in the same turn. End that turn at the author
+checkpoint. For an unwatched build, review the delivery at the next OnePlan invocation.
 
 ## Live checks and capped attempts
 

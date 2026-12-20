@@ -142,6 +142,9 @@ table replaces that model's entire entry.
 
 ## Author checkpoint
 
+In every project, one author checkpoint separates builds. Present the previous build's review and the next
+build's plan together in one sitting. Collect all author answers there, outside execution.
+
 Projects whose agent instructions declare an authorize or review checkpoint command keep using those commands
 unchanged until explicitly migrated. The accept command asks nothing. Every other project uses author items
 in the change spec; there is no separate status log.
@@ -199,7 +202,9 @@ failure, leaving the Builder alone. Use a wait-only command, never one that laun
 First check that the host can run a background command and resume this agent on completion. When supported,
 start a bounded wait and report its duration; on a limit, re-arm while the Builder is active. Without that host
 facility or without `launcher.wait`, say "I am not watching" and report the terminal name. Do not claim a
-watch started when it did not. Do not watch the author's answers. Review the delivered build at the next OnePlan.
+watch started when it did not. Do not watch the author's answers. When you observe a watched Builder finish,
+continue directly into OnePlan's review and next-build planning in the same turn. End that turn at the author
+checkpoint. For an unwatched build, review the delivery at the next OnePlan invocation.
 
 ## Review evidence
 
@@ -230,7 +235,7 @@ Only for projects using checkpoint commands: a project may declare checkpoint co
 - **accept**: gathers the build's evidence (gates on the committed head, observed live effects) and asks nothing. The Builder runs it at the end of execution; a step that needs an answer the author has not recorded stops it.
 - **review**: runs accept, then asks the author's verification questions about the recorded evidence. Run at Step 4 of the next cycle, before authorize, in the same sitting.
 
-For projects using checkpoint commands, all author answers are given at a checkpoint, never mid-execution: the author intervenes once per cycle, in one sitting at Step 4 that runs the previous build's review and the new build's authorize back to back. The author's own operations that follow a build, such as the merge and the release, happen before the cycle turn starts. Start authorize and review where the author can answer them, such as a terminal tab the author types in; never answer them on the author's behalf. For all other projects, use the shared Author checkpoint protocol.
+Run the previous build's review and the new build's authorize back to back in the Step 4 sitting. The author's own operations that follow a build, such as the merge and the release, happen before the cycle turn starts. Start authorize and review where the author can answer them, such as a terminal tab the author types in; never answer them on the author's behalf. For all other projects, use the shared Author checkpoint protocol.
 
 An authorization names the action, its scope, and a cap on attempts, for example "dispatch `release.yml` from the PR branch on any head, at most 3 times". A failed attempt is fixed and retried inside that grant without asking again; a new head of the same branch is not a new action. Changing the action, widening its scope, or spending the cap asks the author again.
 
