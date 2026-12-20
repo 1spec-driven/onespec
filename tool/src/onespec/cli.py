@@ -30,6 +30,7 @@ from onespec.build_usage import (
     collect_segments,
     grok_usage,
     group_usage,
+    open_sessions,
     stamp,
 )
 from onespec.compare import (
@@ -542,11 +543,12 @@ def _build_reports(project_alias: tuple[str, ...] = (), *, write_archive: bool =
         print(notice, file=sys.stderr)
     aliases = project_aliases(project_alias)
     rows = collect_usage()
-    segments, warnings = collect_segments(project_aliases=aliases)
+    sessions = open_sessions()
+    segments, warnings = collect_segments(project_aliases=aliases, archive=sessions)
     for directory in sorted(get_sessions('grok').activity_paths(Path.home())):
-        rows.extend(grok_usage(directory.parent))
+        rows.extend(grok_usage(directory.parent, sessions))
     archive = archive_directory()
-    blocks, block_warnings = collect_blocks(segments, record=archive / 'blocks.jsonl', write=write_archive)
+    blocks, block_warnings = collect_blocks(segments, record=archive / 'blocks.jsonl', write=write_archive, sessions=sessions)
     warnings.extend(block_warnings)
     merge_usage = archive_usage if write_archive else read_usage
     grouped = merge_usage(archive / 'usage.jsonl', group_usage(rows, segments))

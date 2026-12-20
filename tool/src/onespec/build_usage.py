@@ -1,22 +1,19 @@
 """Join agent skill segments and timestamped usage to git build identifiers."""
 
-import json
 import math
 import re
 import subprocess
 from collections import defaultdict
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from datetime import UTC, datetime
+from datetime import datetime
 from pathlib import Path
-from typing import BinaryIO
 
 from onespec.agents import AGENTS, LAUNCH_RECORDS, get_sessions
-from onespec.agents import text_content as _text
 from onespec.archive import iter_records, warn
 from onespec.build_sections import BUILD_ID, GOAL_TAG
 from onespec.projects import origin_remote, recorded_remotes, remote_key
-from onespec.runs import _CODEX_NAME, _GROK_SKILL, _MUSE_SKILL, _muse_records
+from onespec.session_events import SessionArchive, log_records
 from onespec.telemetry import archive_directory
 from onespec.usage import Usage
 
@@ -77,148 +74,72 @@ def stamp(value: str) -> float:
     return datetime.fromisoformat(value).timestamp()
 
 
-def _read_compressed(source: BinaryIO, limit: int) -> bytes:
-    import zstandard  # noqa: PLC0415 - telemetry is optional
-
-    try:
-        with zstandard.ZstdDecompressor().stream_reader(source) as stream:
-            return stream.read(limit)
-    except zstandard.ZstdError as error:
-        raise ValueError(str(error)) from error
+def open_sessions() -> SessionArchive:
+    return SessionArchive((_MAX_LOG_BYTES, _MAX_LOG_RECORDS))
 
 
 def _records(path: Path, warnings: list[str]) -> list[dict]:
-    try:
-        with path.open('rb') as source:
-            if path.suffix == '.zst':
-                data = _read_compressed(source, _MAX_LOG_BYTES + 1)
-            else:
-                data = source.read(_MAX_LOG_BYTES + 1)
-        if len(data) > _MAX_LOG_BYTES:
-            raise ValueError(f'Session log exceeds the supported {_MAX_LOG_BYTES // (1024 * 1024)} MiB size: {path}')
-        text = data.decode('utf-8')
-    except (OSError, UnicodeError, ValueError) as error:
-        raise RuntimeError(f'Cannot read agent session {path}: {error}') from error
-    records = []
-    for line in text.splitlines():
-        try:
-            record = json.loads(line)
-            if not isinstance(record, dict):
-                raise ValueError('expected an object')
-            if len(records) == _MAX_LOG_RECORDS:
-                raise RuntimeError(f'Session log has too many records to process: {path}')
-            records.append(record)
-        except ValueError:
-            warn(warnings, f'Unreadable agent record in {path}; readable records retained.')
-    return records
+    return list(log_records(path, warnings, limits=(_MAX_LOG_BYTES, _MAX_LOG_RECORDS)))
 
 
-def _segments(path: Path, agent: str, warnings: list[str]) -> list[Segment]:
-    sessions = get_sessions(agent)
-    records = _records(path, warnings)
-    session, project, model, effort = '', 'unknown', 'unknown', 'unknown'
+def _segments(path: Path, agent: str, warnings: list[str], archive: SessionArchive | None = None) -> list[Segment]:
+    archive = open_sessions() if archive is None else archive
+    session = path.stem if agent == 'claude' else 'muse:' + path.parent.name if agent == 'muse' else ''
+    project, model, effort = 'unknown', 'unknown', 'unknown'
     terminal: str | None = None
     repository_commit = None
-    if agent == 'claude':
-        session = path.stem
-    elif agent == 'muse':
-        session = 'muse:' + path.parent.name
     pending: list[Segment] = []
     start_line_segment = False
     last_activity = 0.0
     contexts: list[tuple[float, str, str]] = []
-    for outer in records:
-        for record in (_muse_records(outer, path, warnings) if agent == 'muse' else [outer]):
-            payload = record.get('payload', {})
-            kind = record.get('type')
-            text = ''
-            skill = None
-            observed_at = record.get('timestamp')
-            role = ''
-            if agent == 'codex':
-                if kind == 'session_meta':
-                    session = 'codex:' + payload['id']
-                    project = payload.get('cwd', project)
-                    repository_commit = payload.get('git', {}).get('commit_hash')
-                if kind == 'turn_context':
-                    project, model, effort = payload.get('cwd', project), payload.get('model', model), payload.get('effort', effort)
-                if kind == 'response_item' and payload.get('type') == 'message':
-                    role = payload.get('role')
-                    text = (sessions.read_assistant(record) or '') if role == 'assistant' else _text(payload.get('content'))
-                    match = _CODEX_NAME.search(text) if text.startswith('<skill>') and role == 'user' else None
-                    if match:
-                        skill = match[1]
-            elif agent == 'claude':
-                project = record.get('cwd', project)
-                message = record.get('message', {})
-                role = kind
-                model = message.get('model', model)
-                if kind == 'assistant':
-                    effort = record.get('effort') or 'unknown'
-                text = (sessions.read_assistant(record) or '') if kind == 'assistant' else _text(message.get('content'))
-                if kind == 'user' and record.get('isMeta') and text.startswith('Base directory for this skill:'):
-                    skill = text.splitlines()[0].rsplit('/', 1)[-1]
-            else:
-                observed_at = datetime.fromtimestamp(record.get('recorded_at', 0) / 1_000_000, UTC).isoformat()
-                if payload.get('kind') == 'route_facts':
-                    project = payload.get('record', {}).get('cwd', project)
-                if payload.get('kind') == 'run_model':
-                    model = payload.get('record', {}).get('model_id', model)
-                if record.get('payload_type') == 'runtime.user_intent.accepted':
-                    # A dispatched task arrives as an accepted user intent before any run event.
-                    accepted = '\n'.join(part.get('text', '') for message in payload.get('model_messages', [])
-                                         if isinstance(message, dict) for part in message.get('content', [])
-                                         if isinstance(part, dict) and isinstance(part.get('text'), str))
-                    if found := _TERMINAL.search(accepted):
-                        terminal = found[1]
-                event = payload.get('event', {})
-                if event.get('kind') == 'model_user_messages':
-                    text = '\n'.join(m for m in event.get('messages', []) if isinstance(m, str))
-                    if found := _TERMINAL.search(text):
-                        terminal = found[1]
-                    match = _MUSE_SKILL.search(text)
-                    if match:
-                        skill = match[1]
-                # Muse assistant text is carried in model message events too.
-                if event.get('kind') == 'assistant_message_committed':
-                    role = 'assistant'
-                    text = sessions.read_assistant(record) or ''
-            if not observed_at:
-                continue
-            try:
-                timestamp = stamp(observed_at)
-            except (ValueError, TypeError):
-                warn(warnings, f'Unreadable agent timestamp in {path}; record retained in source.')
-                continue
-            last_activity = max(last_activity, timestamp)
-            if (agent == 'codex' and kind == 'turn_context') or (agent == 'claude' and kind == 'assistant'):
-                contexts.append((timestamp, model, effort))
-            if skill:
-                if pending:
-                    pending[-1].end = timestamp
-                pending.append(Segment(session, agent, project, timestamp, float('inf'), skill,
-                                       model=model, effort=effort, terminal=terminal))
-                start_line_segment = False
-            match = _BUILD.search(text) if role == 'assistant' else None
-            if match and (not pending or (start_line_segment and (pending[-1].build, pending[-1].redo) != (match[1], int(match[2] or 0)))):
-                if pending:
-                    pending[-1].end = timestamp
-                pending.append(Segment(session, agent, project, timestamp, float('inf'), 'onebuild',
-                                       model=model, effort=effort, terminal=terminal))
-                start_line_segment = True
+    for event in archive.events(agent, path, warnings):
+        if event.session is not None:
+            session, repository_commit = event.session, event.commit
+        project = project if event.project is None else event.project
+        model = model if event.model is None else event.model
+        effort = effort if event.effort is None else event.effort
+        if agent == 'muse' and (found := _TERMINAL.search(event.text)):
+            terminal = found[1]
+        skill = event.skills[0].name if event.skills else None
+        observed_at = event.timestamp
+        if agent == 'muse' and observed_at is None:
+            observed_at = '1970-01-01T00:00:00+00:00'
+        if not observed_at:
+            continue
+        try:
+            timestamp = stamp(observed_at)
+        except (ValueError, TypeError):
+            warn(warnings, f'Unreadable agent timestamp in {path}; record retained in source.')
+            continue
+        last_activity = max(last_activity, timestamp)
+        if event.kind == 'context' or (agent == 'claude' and event.kind == 'assistant'):
+            contexts.append((timestamp, model, effort))
+        if skill:
             if pending:
-                current = pending[-1]
-                if current.terminal is None and terminal is not None:
-                    current.terminal = terminal
-                if current.model == 'unknown':
-                    current.model = model
-                if current.project == 'unknown':
-                    current.project = project
-                if match:
-                    if current.build != match[1] or current.execution_started_at is None:
-                        current.execution_started_at = timestamp
-                    current.build = match[1]
-                    current.redo = int(match[2] or 0)
+                pending[-1].end = timestamp
+            pending.append(Segment(session, agent, project, timestamp, float('inf'), skill,
+                                   model=model, effort=effort, terminal=terminal))
+            start_line_segment = False
+        match = _BUILD.search(event.assistant) if event.assistant else None
+        if match and (not pending or (start_line_segment and (pending[-1].build, pending[-1].redo) != (match[1], int(match[2] or 0)))):
+            if pending:
+                pending[-1].end = timestamp
+            pending.append(Segment(session, agent, project, timestamp, float('inf'), 'onebuild',
+                                   model=model, effort=effort, terminal=terminal))
+            start_line_segment = True
+        if pending:
+            current = pending[-1]
+            if current.terminal is None and terminal is not None:
+                current.terminal = terminal
+            if current.model == 'unknown':
+                current.model = model
+            if current.project == 'unknown':
+                current.project = project
+            if match:
+                if current.build != match[1] or current.execution_started_at is None:
+                    current.execution_started_at = timestamp
+                current.build = match[1]
+                current.redo = int(match[2] or 0)
     if not pending and contexts:
         pending.append(Segment(session, agent, project, contexts[0][0], float('inf'), '',
                                model=model, effort=effort))
@@ -271,12 +192,15 @@ def _muse_launches(home: Path, warnings: list[str]) -> dict[str, dict]:
     return launches
 
 
-def collect_segments(home: Path | None = None, *, project_aliases: Mapping[Path, Path] | None = None) -> tuple[list[Segment], list[str]]:
+def collect_segments(home: Path | None = None, *, project_aliases: Mapping[Path, Path] | None = None,
+                     archive: SessionArchive | None = None) -> tuple[list[Segment], list[str]]:
     home = Path.home() if home is None else home
     warnings: list[str] = []
+    archive = open_sessions() if archive is None else archive
     result: list[Segment] = []
     for agent, path in agent_log_paths(home):
-        result.extend(_grok_segments(path.parent, warnings) if agent == 'grok' else _segments(path, agent, warnings))
+        result.extend(_grok_segments(path.parent, warnings, archive) if agent == 'grok'
+                      else _segments(path, agent, warnings, archive))
         if len(result) > _MAX_SEGMENTS:
             raise RuntimeError('Agent log archive has too many skill segments to process in one report.')
     launches = _muse_launches(home, warnings)
@@ -377,38 +301,35 @@ def group_usage(rows: list[Usage], segments: list[Segment]) -> list[BuildUsage]:
     return sorted(groups.values(), key=lambda g: (g.project, g.build, g.redo))
 
 
-def _grok_segments(directory: Path, warnings: list[str]) -> list[Segment]:
-    sessions = get_sessions('grok')
-    messages = _records(directory / sessions.pattern, warnings)
-    has_skill = any(_GROK_SKILL.search(_text(message.get('content'))) for message in messages
-                    if message.get('type') == 'user')
-    if not has_skill and not any(_BUILD.search(sessions.read_assistant(message) or '') for message in messages):
+def _grok_segments(directory: Path, warnings: list[str], archive: SessionArchive | None = None) -> list[Segment]:
+    archive = open_sessions() if archive is None else archive
+    messages = archive.events('grok', directory / get_sessions('grok').pattern, warnings)
+    has_skill = any(message.skills for message in messages)
+    if not has_skill and not any(_BUILD.search(message.assistant or '') for message in messages):
         return []
-    summary = json.loads((directory / 'summary.json').read_text())
-    project = summary['info']['cwd']
-    events = _records(directory / 'events.jsonl', warnings)
-    turns = {event['turn_number']: stamp(event['ts']) for event in events
-             if event.get('type') == 'turn_started'}
+    source = archive.grok(directory)
+    project = source.project
+    turn_stamps, activity = source.turns(warnings)
+    turns = {turn: stamp(timestamp) for turn, timestamp in turn_stamps.items()}
     result: list[Segment] = []
     contexts: dict[tuple[float, str], str] = {}
     turn_start: float | None = None
     for message in messages:
-        if message.get('type') == 'user':
-            if 'prompt_index' in message:
-                turn_start = turns.get(message['prompt_index'])
-            if match := _GROK_SKILL.search(_text(message.get('content'))):
-                start = turns.get(message.get('prompt_index'))
+        if message.kind == 'user':
+            if message.turn is not None:
+                turn_start = turns.get(message.turn)
+            if message.skills:
+                start = turns.get(message.turn)
                 if start is None:
                     raise RuntimeError(f'Cannot date Grok skill load in {directory}.')
                 if result:
                     result[-1].end = start
-                result.append(Segment('grok:' + directory.name, 'grok', project, start, float('inf'), match[1]))
+                result.append(Segment('grok:' + directory.name, 'grok', project, start, float('inf'), message.skills[0].name))
             continue
-        text = sessions.read_assistant(message)
-        if text is None:
+        if message.assistant is None:
             continue
-        timestamp = turns.get(message.get('prompt_index'), turn_start)
-        marker = _BUILD.search(text)
+        timestamp = turns.get(message.turn, turn_start)
+        marker = _BUILD.search(message.assistant)
         if marker:
             build, redo = marker[1], int(marker[2] or 0)
             if not has_skill and (not result or (result[-1].build, result[-1].redo) != (build, redo)):
@@ -424,8 +345,8 @@ def _grok_segments(directory: Path, warnings: list[str]) -> list[Segment]:
                 current.build, current.redo = build, redo
         if result:
             current = result[-1]
-            current.model = message.get('model_id') or 'unknown'
-            current.effort = message.get('reasoning_effort') or 'unknown'
+            current.model = message.model or 'unknown'
+            current.effort = message.effort or 'unknown'
             if timestamp is not None:
                 # Usage is reported per turn, so keep the last setting recorded for that model in the turn.
                 contexts[timestamp, current.model] = current.effort
@@ -433,32 +354,23 @@ def _grok_segments(directory: Path, warnings: list[str]) -> list[Segment]:
         settings = tuple((timestamp, model, effort) for (timestamp, model), effort in contexts.items())
         for segment in result:
             segment.contexts = settings
-        activity = [stamp(event['ts']) for event in events if event.get('ts')]
-        usage = directory / 'usage.json'
-        if usage.exists():
-            activity.append(stamp(json.loads(usage.read_text())['updatedAt']))
-        result[-1].end = math.nextafter(max(activity), math.inf)
+        updated_at = source.updated_at
+        timestamps = [stamp(at) for at in activity]
+        if updated_at:
+            timestamps.append(stamp(updated_at))
+        result[-1].end = math.nextafter(max(timestamps), math.inf)
     return result
 
 
-def grok_usage(directory: Path) -> list[Usage]:
-    """Read Grok's reported turn totals; retain its reported cost provenance."""
+def grok_usage(directory: Path, archive: SessionArchive | None = None) -> list[Usage]:
+    """Project Grok's reported turn totals, retaining its cost provenance."""
+    archive = open_sessions() if archive is None else archive
+    source = archive.grok(directory)
     try:
-        data = json.loads((directory / 'usage.json').read_text())
-        project = json.loads((directory / 'summary.json').read_text())['info']['cwd']
-        turns = data.get('turns')
-        session_only = not turns
-        if not turns:
-            turns = [{**data['session'], 'endedAt': data['updatedAt']}]
-        result: list[Usage] = []
-        for turn in turns:
-            for model, counts in turn['modelUsage'].items():
-                # Grok uses 10^10 USD ticks per dollar; verified against agentsview's report.
-                result.append(Usage('grok-session' if session_only else 'grok', 'grok:' + data['sessionId'], project, turn['endedAt'], model,
-                                    counts['inputTokens'], counts['outputTokens'], counts['cacheCreationTokens'],
-                                    counts['cachedReadTokens'], counts['costUsdTicks'] / 10_000_000_000,
-                                    'reported', 'reported-by-grok'))
-        return result
+        return [Usage('grok-session' if event.session_total else 'grok', event.session, source.project,
+                      event.timestamp, event.model, event.input_tokens, event.output_tokens, event.cache_write,
+                      event.cache_read, event.cost, 'reported', 'reported-by-grok')
+                for event in source.token_events()]
     except (OSError, ValueError, KeyError, TypeError) as error:
         raise RuntimeError(f'Cannot read Grok usage in {directory}: {error}') from error
 

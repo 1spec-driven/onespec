@@ -9,14 +9,13 @@ from pathlib import Path
 
 from filelock import Timeout
 
-from onespec.agents import get_sessions
 from onespec.archive import append_record, locked_records, warn
 from onespec.build_log import append_log_line, log_timestamp
 from onespec.build_sections import BUILD_ID
-from onespec.build_usage import Segment, _records, agent_log_paths, stamp
+from onespec.build_usage import Segment, agent_log_paths, open_sessions, stamp
 from onespec.dispatch import build_log_path, main_checkout, project_log_folder
 from onespec.metrics import approved_goal_points, defined_builds, patch_points, planned
-from onespec.runs import _muse_records
+from onespec.session_events import SessionArchive
 from onespec.telemetry import archive_directory
 
 _OPEN = re.compile(r'(?m)^```onespec-(plan|score)[ \t]*\n')
@@ -305,50 +304,44 @@ def _has_report(text: str) -> bool:
     return _OPEN.search(text) is not None or _LINE.search(text) is not None
 
 
-def _messages(agent: str, path: Path, warnings: list[str]) -> Iterator[tuple[dict, str]]:
-    sessions = get_sessions(agent)
-    records = _records(path, warnings)
+def _messages(agent: str, path: Path, warnings: list[str],
+              archive: SessionArchive | None = None) -> Iterator[tuple[dict, str]]:
+    archive = open_sessions() if archive is None else archive
+    events = archive.events(agent, path, warnings)
     session = path.stem if agent == 'claude' else agent + ':' + path.parent.name
     project, model = 'unknown', 'unknown'
     session_project = None
     turns = {}
     current_turn = None
     models = {}
-    if agent == 'grok' and any(_has_report(sessions.read_assistant(record) or '') for record in records):
-        project = json.loads((path.parent / 'summary.json').read_text())['info']['cwd']
-        turns = {record['turn_number']: record['ts'] for record in _records(path.parent / 'events.jsonl', warnings)
-                 if record.get('type') == 'turn_started'}
-    for outer in records:
-        for record in (_muse_records(outer, path, warnings) if agent == 'muse' else [outer]):
-            payload = record.get('payload', {})
-            if agent == 'codex':
-                if record.get('type') == 'session_meta':
-                    session, project = 'codex:' + payload['id'], payload.get('cwd', 'unknown')
-                if record.get('type') == 'turn_context':
-                    project = payload.get('cwd', project)
-                    model = payload.get('model', 'unknown')
-            elif agent == 'grok' and record.get('type') == 'user':
-                current_turn = record.get('prompt_index')
-            elif agent == 'claude':
-                project = record.get('cwd', project)
-                model = record.get('message', {}).get('model', model)
-            elif agent == 'muse':
-                if payload.get('kind') == 'route_facts':
-                    project = payload.get('record', {}).get('cwd', project)
-                if payload.get('kind') == 'run_model':
-                    model = payload.get('record', {}).get('model_id', model)
-                    models[payload.get('record', {}).get('command_id')] = model
-            if session_project is None and project != 'unknown':
-                session_project = project
-            text = sessions.read_assistant(record)
-            if not text or not _has_report(text):
-                continue
-            timestamp = (datetime.fromtimestamp(record['recorded_at'] / 1_000_000, UTC).isoformat()
-                         if agent == 'muse' else turns.get(current_turn) if agent == 'grok' else record.get('timestamp'))
-            if not timestamp:
-                raise ValueError(f'Cannot date assistant report in {path}; its source log is preserved.')
-            yield {'agent': agent, 'session': session, 'project': project, 'model': record.get('model_id') or models.get(payload.get('run_id'), model),
-                   'timestamp': timestamp, 'source': str(path), 'session_project': session_project or project}, text
+    if agent == 'grok' and any(_has_report(event.assistant or '') for event in events):
+        source = archive.grok(path.parent)
+        project = source.project
+        turns, _ = source.turns(warnings)
+    for event in events:
+        if event.session is not None:
+            session, project = event.session, event.project or 'unknown'
+        if event.project is not None:
+            project = event.project
+        if event.kind == 'context':
+            model = event.model or 'unknown'
+        elif event.kind == 'model' and event.model is not None:
+            model = event.model
+            models[event.run_id] = model
+        elif agent == 'claude' and event.model is not None:
+            model = event.model
+        elif agent == 'grok' and event.kind == 'user':
+            current_turn = event.turn
+        if session_project is None and project != 'unknown':
+            session_project = project
+        if not event.assistant or not _has_report(event.assistant):
+            continue
+        timestamp = turns.get(current_turn) if agent == 'grok' else event.timestamp
+        if not timestamp:
+            raise ValueError(f'Cannot date assistant report in {path}; its source log is preserved.')
+        yield {'agent': agent, 'session': session, 'project': project,
+               'model': event.model or models.get(event.run_id, model), 'timestamp': timestamp,
+               'source': str(path), 'session_project': session_project or project}, event.assistant
 
 
 def _log_project(path: Path, archive: Path) -> Path:
@@ -410,14 +403,14 @@ def _log_blocks(archive: Path, known: Iterable[str], warnings: list[str]) -> Ite
 
 
 def collect_blocks(segments: list[Segment], *, home: Path | None = None, record: Path | None = None,
-                   write: bool = True) -> tuple[list[dict], list[str]]:
+                   write: bool = True, sessions: SessionArchive | None = None) -> tuple[list[dict], list[str]]:
     home = Path.home() if home is None else home
     archive = archive_directory(home)
     record = archive / 'blocks.jsonl' if record is None else record
     warnings: list[str] = []
     found = {}
     for agent, path in agent_log_paths(home):
-        for context, text in _messages(agent, path, warnings):
+        for context, text in _messages(agent, path, warnings, sessions):
             for position, block in enumerate(parse_blocks(text)):
                 identity = json.dumps([agent, context['session'], context['timestamp'], position, block['raw']])
                 key = hashlib.sha256(identity.encode()).hexdigest()

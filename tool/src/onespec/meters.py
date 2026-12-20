@@ -8,8 +8,9 @@ from pathlib import Path
 
 from onespec.agents import get_sessions
 from onespec.archive import append_record, iter_records
-from onespec.build_usage import _muse_records, _records, stamp
+from onespec.build_usage import _records, stamp
 from onespec.meter_commands import codex_quota, command, grok_quota
+from onespec.session_events import muse_records
 from onespec.telemetry import archive_directory
 
 _AGENTS = ('codex', 'muse', 'grok')
@@ -81,7 +82,7 @@ def _activity(agent: str, since: float, home: Path) -> tuple[bool, list[str]]:
                 return True, warnings
             continue
         for outer in reversed(_records(path, warnings)):
-            for record in (_muse_records(outer, path, warnings) if agent == 'muse' else [outer]):
+            for record in (muse_records(outer, path, warnings) if agent == 'muse' else [outer]):
                 if agent == 'codex':
                     if (record.get('type') == 'event_msg' and record.get('payload', {}).get('type') == 'token_count'
                             and record.get('payload', {}).get('info') and stamp(record['timestamp']) > since):

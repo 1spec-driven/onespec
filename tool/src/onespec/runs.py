@@ -7,11 +7,8 @@ added to the skills and nothing is logged for users.
 
 from __future__ import annotations
 
-import html
 import json
 import os
-import re
-import sqlite3
 import subprocess
 import tempfile
 from dataclasses import dataclass
@@ -21,6 +18,12 @@ from pathlib import Path
 from onespec.agents import get_sessions
 from onespec.archive import with_agent_key
 from onespec.projects import origin_remote
+from onespec.session_events import (
+    grok_project,
+    grok_turns,
+    opencode_events,
+    session_events,
+)
 
 RETIRED_SKILL_NAMES = (
     "build-cycle",
@@ -29,10 +32,6 @@ RETIRED_SKILL_NAMES = (
     "onespec-review",
     "oneturn",
 )
-
-_SKILL_LOAD_PREFIX = "Base directory for this skill:"
-_GROK_SKILL = re.compile(r'<skill name="([^"]+)" args=".*?">\n(.*?)</skill>', re.DOTALL)
-_GROK_REFERENCE = re.compile(r'<skill name="([^"]+)" path="([^"]+)"\s*/>')
 
 
 @dataclass
@@ -93,11 +92,6 @@ class VersionIndex:
                         continue
                 return _git(self._root, "rev-parse", "--short=7", sha)
         return "unmatched"
-
-
-_CODEX_NAME = re.compile(r"<name>(.*?)</name>")
-_SKILL_CONTENT = re.compile(r"<skill_content\b[^>]*>(.*)</skill_content>", re.DOTALL)
-_MUSE_SKILL = re.compile(r'<skill-body\s+id="([^"]+)"[^>]*>\n?(.*?)</skill-body>', re.DOTALL)
 
 
 def _date_of(ts: str) -> tuple[float, str]:
@@ -196,290 +190,91 @@ def collect_runs(
     return runs, warnings
 
 
-def _claude_runs(
-    claude_dir: Path, index: VersionIndex, known: set[str], warnings: list[str]
-) -> list[Run]:
-    if not claude_dir.is_dir():
-        warnings.append(f"onespec tele runs: no such log directory: {claude_dir}")
+def _paths(agent: str, directory: Path, warnings: list[str]) -> list[Path]:
+    if not directory.is_dir():
+        warnings.append(f"onespec tele runs: no such log directory: {directory}")
         return []
-    runs: list[Run] = []
-    for path in sorted(get_sessions('claude').primary_paths(claude_dir)):
-        try:
-            text = path.read_text(encoding="utf-8")
-        except OSError as e:
-            warnings.append(f"onespec tele runs: cannot read {path}: {e}")
-            continue
-        lines: list[dict] = []
-        for number, line in enumerate(text.splitlines(), start=1):
-            if not line.strip():
-                continue
-            try:
-                lines.append(json.loads(line))
-            except json.JSONDecodeError:
-                warnings.append(f"onespec tele runs: unreadable line {number} in {path.name}")
-        models = [
-            line["message"]["model"]
-            for line in lines
-            if line.get("type") == "assistant" and isinstance(line.get("message"), dict)
-            and line["message"].get("model")
-        ]
-        model = models[0] if models else "unknown"
-        for line in lines:
-            if line.get("type") != "user" or line.get("isMeta") is not True:
-                continue
-            content = _first_text(line.get("message", {}).get("content", []))
-            if not content.startswith(_SKILL_LOAD_PREFIX):
-                continue
-            skill = content.split("\n", 1)[0].split(_SKILL_LOAD_PREFIX, 1)[1].strip().rsplit("/", 1)[-1]
-            if skill not in known:
-                continue
-            rest = content.split("\n", 1)[1] if "\n" in content else ""
-            head = rest.split("\nARGUMENTS:", 1)[0]
-            if head.endswith("\n\n"):
-                head = head[:-1]
-            body = head.lstrip("\n")
-            timestamp, date = _date_of(line.get("timestamp", "1970-01-01T00:00:00Z"))
-            agent = f"Claude Code {line.get('version', 'unknown')}"
-            runs.append(Run(timestamp, date, agent, model, skill, index.version_for(skill, body),
-                            str(line.get("cwd", "unknown"))))
+    return sorted(get_sessions(agent).primary_paths(directory))
+
+
+def _claude_runs(
+    directory: Path, index: VersionIndex, known: set[str], warnings: list[str],
+) -> list[Run]:
+    runs = []
+    for path in _paths('claude', directory, warnings):
+        events = list(session_events('claude', path, warnings))
+        model = next((event.model for event in events if event.kind == 'assistant' and event.model), 'unknown')
+        for event in events:
+            for load in event.skills:
+                if load.name in known and load.body is not None:
+                    timestamp, date = _date_of(event.timestamp or '1970-01-01T00:00:00Z')
+                    runs.append(Run(timestamp, date, f"Claude Code {event.version or 'unknown'}", model,
+                                    load.name, index.version_for(load.name, load.body), event.project or 'unknown'))
     return runs
-
-
-def _first_text(content: object) -> str:
-    if isinstance(content, list):
-        for part in content:
-            if isinstance(part, dict) and isinstance(part.get("text"), str):
-                return part["text"]
-    return ""
 
 
 def _codex_runs(
-    codex_dir: Path, index: VersionIndex, known: set[str], warnings: list[str]
+    directory: Path, index: VersionIndex, known: set[str], warnings: list[str],
 ) -> list[Run]:
-    if not codex_dir.is_dir():
-        warnings.append(f"onespec tele runs: no such log directory: {codex_dir}")
-        return []
-    runs: list[Run] = []
-    for path in sorted(get_sessions('codex').primary_paths(codex_dir)):
-        try:
-            text = path.read_text(encoding="utf-8")
-        except OSError as e:
-            warnings.append(f"onespec tele runs: cannot read {path}: {e}")
-            continue
-        meta: dict = {}
-        context: dict = {}
-        parsed: list[tuple[int, dict]] = []
-        for number, line in enumerate(text.splitlines(), start=1):
-            if not line.strip():
-                continue
-            try:
-                parsed.append((number, json.loads(line)))
-            except json.JSONDecodeError:
-                warnings.append(f"onespec tele runs: unreadable line {number} in {path.name}")
-        for _, line in parsed:
-            kind = line.get("type")
-            payload = line.get("payload", {})
-            if kind == "session_meta" and isinstance(payload, dict):
-                meta = payload
-            elif kind == "turn_context" and isinstance(payload, dict):
-                context = payload
-            elif kind == "response_item" and isinstance(payload, dict) and payload.get("type") == "message":
-                if payload.get("role") != "user":
-                    continue
-                message = _input_text(payload.get("content", []))
-                if not message.startswith("<skill>"):
-                    continue
-                name = _CODEX_NAME.search(message)
-                if not name:
-                    continue
-                skill = name.group(1)
-                if skill not in known:
-                    continue
-                body = _strip_frontmatter(_codex_body(message))
-                timestamp, date = _date_of(line.get("timestamp", "1970-01-01T00:00:00Z"))
-                agent = f"Codex {meta.get('cli_version', 'unknown')}"
-                model = str(context.get("model", "unknown"))
-                project = str(context.get("cwd", meta.get("cwd", "unknown")))
-                runs.append(Run(timestamp, date, agent, model, skill, index.version_for(skill, body), project))
+    runs = []
+    for path in _paths('codex', directory, warnings):
+        version, project, context_project, model = 'unknown', 'unknown', None, 'unknown'
+        for event in session_events('codex', path, warnings):
+            if event.kind == 'metadata':
+                version, project = event.version or 'unknown', event.project or 'unknown'
+            elif event.kind == 'context':
+                context_project, model = event.project, event.model or 'unknown'
+            for load in event.skills:
+                if load.name in known and load.body is not None:
+                    timestamp, date = _date_of(event.timestamp or '1970-01-01T00:00:00Z')
+                    runs.append(Run(timestamp, date, f'Codex {version}', model, load.name,
+                                    index.version_for(load.name, _strip_frontmatter(load.body)), context_project or project))
     return runs
 
 
-def _input_text(content: object) -> str:
-    if isinstance(content, list):
-        for part in content:
-            if isinstance(part, dict):
-                for key in ("input_text", "text"):
-                    if isinstance(part.get(key), str):
-                        return part[key]
-    return ""
-
-
-def _codex_body(message: str) -> str:
-    tail = message.split("</name>", 1)[1]
-    lines = tail.split("\n")
-    if lines and lines[0] == "":
-        lines = lines[1:]
-    if lines and lines[0].startswith("<path>"):
-        lines = lines[1:]
-    if lines and lines[-1] == "</skill>":
-        lines = lines[:-1]
-    return "\n".join(lines)
-
-
-def _opencode_runs(
-    db_path: Path, index: VersionIndex, known: set[str], warnings: list[str]
-) -> list[Run]:
-    if not db_path.exists():
-        warnings.append(f"onespec tele runs: no such log database: {db_path}")
-        return []
-    try:
-        db = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
-    except sqlite3.Error as e:
-        warnings.append(f"onespec tele runs: cannot read {db_path}: {e}")
-        return []
-    runs: list[Run] = []
-    try:
-        try:
-            sessions = {
-                row[0]: row[1:]
-                for row in db.execute("select id, directory, version, model, time_created from session")
-            }
-            parts = db.execute("select session_id, time_created, data from part").fetchall()
-        except sqlite3.Error as e:
-            warnings.append(f"onespec tele runs: cannot read {db_path}: {e}")
-            return []
-        for session_id, created, data in parts:
-            try:
-                part = json.loads(data)
-            except (json.JSONDecodeError, TypeError):
-                warnings.append(f"onespec tele runs: unreadable part in {db_path.name}")
-                continue
-            if not isinstance(part, dict) or part.get("type") != "tool" or part.get("tool") != "skill":
-                continue
-            state = part.get("state", {})
-            skill = state.get("input", {}).get("name", "") if isinstance(state, dict) else ""
-            if skill not in known:
-                continue
-            body = _opencode_body(state.get("output", "") if isinstance(state, dict) else "")
-            directory, cli_version, model_json, _ = sessions.get(session_id, (None, None, None, None))
-            try:
-                model = str(json.loads(model_json).get("id", "unknown")) if model_json else "unknown"
-            except (json.JSONDecodeError, AttributeError):
-                model = "unknown"
-            moment = datetime.fromtimestamp((created or 0) / 1000, tz=UTC)
-            timestamp, date = moment.timestamp(), moment.strftime("%Y-%m-%d")
-            runs.append(Run(timestamp, date, f"opencode {cli_version or 'unknown'}", model,
-                            skill, index.version_for(skill, body), str(directory or "unknown")))
-    finally:
-        db.close()
+def _opencode_runs(db_path: Path, index: VersionIndex, known: set[str], warnings: list[str]) -> list[Run]:
+    runs = []
+    for event in opencode_events(db_path, warnings):
+        for load in event.skills:
+            if load.name in known and load.body is not None:
+                timestamp, date = _date_of(event.timestamp or '1970-01-01T00:00:00Z')
+                runs.append(Run(timestamp, date, f"opencode {event.version or 'unknown'}", event.model or 'unknown',
+                                load.name, index.version_for(load.name, load.body), event.project or 'unknown'))
     return runs
 
 
-def _opencode_body(output: object) -> str:
-    if not isinstance(output, str):
-        return ""
-    match = _SKILL_CONTENT.search(output)
-    inner = match.group(1) if match else output
-    lines = inner.split("\n")
-    while lines and lines[0] == "":
-        lines = lines[1:]
-    if lines and lines[0].startswith("# Skill:"):
-        lines = lines[1:]
-        if lines and lines[0] == "":
-            lines = lines[1:]
-    # opencode appends the skill's base directory and a sampled file list after a blank line.
-    return "\n".join(lines).partition("\n\nBase directory for this skill:")[0]
-
-
-def _grok_records(path: Path, warnings: list[str]) -> list[dict]:
-    """Read session records, reporting unreadable data and preserving readable lines."""
-    try:
-        text = path.read_text(encoding="utf-8")
-    except OSError as e:
-        warnings.append(f"onespec tele runs: cannot read {path}: {e}")
-        return []
-    except UnicodeError:
-        warnings.append(f"onespec tele runs: unreadable text in {path}; expected UTF-8")
-        return []
-    records: list[dict] = []
-    for number, line in enumerate(text.splitlines(), start=1):
-        if not line.strip():
-            continue
-        try:
-            record = json.loads(line)
-        except json.JSONDecodeError:
-            record = None
-        if isinstance(record, dict):
-            records.append(record)
-        else:
-            warnings.append(f"onespec tele runs: unreadable line {number} in {path}")
-    return records
-
-
-def _grok_runs(
-    grok_dir: Path, index: VersionIndex, known: set[str], warnings: list[str]
-) -> list[Run]:
-    if not grok_dir.is_dir():
-        warnings.append(f"onespec tele runs: no such log directory: {grok_dir}")
-        return []
-    runs: list[Run] = []
-    for history in sorted(get_sessions('grok').primary_paths(grok_dir)):
-        messages = _grok_records(history, warnings)
-        loads = [
-            (position, message, match)
-            for position, message in enumerate(messages)
-            if message.get("type") == "user"
-            for match in _GROK_SKILL.finditer(_first_text(message.get("content", [])))
-            if match.group(1) in known
-        ]
+def _grok_runs(directory: Path, index: VersionIndex, known: set[str], warnings: list[str]) -> list[Run]:
+    runs = []
+    for path in _paths('grok', directory, warnings):
+        events = list(session_events('grok', path, warnings))
+        loads = [(position, event, load) for position, event in enumerate(events)
+                 for load in event.skills if load.name in known and load.body is not None]
         if not loads:
             continue
-        summary_path = history.parent / "summary.json"
-        try:
-            summary = json.loads(summary_path.read_text(encoding="utf-8"))
-        except OSError as e:
-            warnings.append(f"onespec tele runs: cannot read {summary_path}: {e}")
+        project = grok_project(path.parent, warnings)
+        if project is None:
             continue
-        except (UnicodeError, json.JSONDecodeError):
-            warnings.append(f"onespec tele runs: unreadable JSON in {summary_path}")
-            continue
-        if not isinstance(summary, dict) or not isinstance(summary.get("info"), dict) or not summary["info"].get("cwd"):
-            warnings.append(f"onespec tele runs: no project directory in {summary_path}")
-            continue
-        events_path = history.parent / "events.jsonl"
-        turns = {
-            event.get("turn_number"): event.get("ts")
-            for event in _grok_records(events_path, warnings)
-            if event.get("type") == "turn_started" and isinstance(event.get("turn_number"), int)
-        }
-        for position, message, match in loads:
-            skill, body = match.groups()
-            stamp = turns.get(message.get("prompt_index"))
+        turns, _ = grok_turns(path.parent, warnings)
+        for position, event, load in loads:
+            stamp = turns.get(event.turn)
             try:
                 if not isinstance(stamp, str):
-                    raise ValueError("missing turn timestamp")
+                    raise ValueError('missing turn timestamp')
                 timestamp, date = _date_of(stamp)
             except ValueError:
-                warnings.append(f"onespec tele runs: no readable turn date for {skill} in {events_path}")
+                warnings.append(f'onespec tele runs: no readable turn date for {load.name} in {path.parent / "events.jsonl"}')
                 continue
-            model = "unknown"
-            for reply in messages[position + 1:]:
-                if reply.get("type") == "user":
+            model = 'unknown'
+            for reply in events[position + 1:]:
+                if reply.kind == 'user':
                     break
-                if reply.get("type") == "assistant":
-                    model = str(reply.get("model_id") or "unknown")
+                if reply.kind == 'assistant':
+                    model = reply.model or 'unknown'
                     break
-            if model == "unknown":
-                warnings.append(f"onespec tele runs: no assistant model for {skill} in {history}")
-            text = _first_text(message.get("content", []))
-            for name, source in _GROK_REFERENCE.findall(text):
-                if name == skill:
-                    install = Path(source).parent.as_posix()
-                    body = body.replace(f"]({install}/", "](")
-                    break
-            body = body.partition("\n**ARGUMENTS:**")[0]
-            runs.append(Run(timestamp, date, "Grok Build", model, skill,
-                            index.version_for(skill, _strip_frontmatter(body)), str(summary["info"]["cwd"])))
+            if model == 'unknown':
+                warnings.append(f'onespec tele runs: no assistant model for {load.name} in {path}')
+            runs.append(Run(timestamp, date, 'Grok Build', model, load.name,
+                            index.version_for(load.name, _strip_frontmatter(load.body)), str(project)))
     return runs
 
 
@@ -538,61 +333,28 @@ def merge_record(path: Path, runs: list[Run]) -> tuple[list[Run], list[str]]:
     return entries, warnings
 
 
-def _muse_records(record: dict, path: Path, warnings: list[str]) -> list[dict]:
-    """Unwrap Muse's retained transaction frames in their original order."""
-    if 'children' not in record:
-        return [record]
-    result: list[dict] = []
-    for child in record['children']:
-        try:
-            nested = json.loads(child['record_json'])
-            if not isinstance(nested, dict):
-                raise ValueError('expected a record')
-            result.extend(_muse_records(nested, path, warnings))
-        except (ValueError, KeyError, TypeError):
-            warnings.append(f'onespec tele runs: unreadable Muse transaction in {path}')
-    return result
-
-
-def _muse_runs(muse_dir: Path, index: VersionIndex, known: set[str], warnings: list[str]) -> list[Run]:
-    if not muse_dir.is_dir():
-        warnings.append(f'onespec tele runs: no such log directory: {muse_dir}')
-        return []
-    runs: list[Run] = []
-    for path in sorted(get_sessions('muse').primary_paths(muse_dir)):
+def _muse_runs(directory: Path, index: VersionIndex, known: set[str], warnings: list[str]) -> list[Run]:
+    runs = []
+    for path in _paths('muse', directory, warnings):
         project = 'unknown'
-        models: dict[str, str] = {}
-        loads: list[tuple[dict, str, str, str]] = []
-        for outer in _grok_records(path, warnings):
-            for record in _muse_records(outer, path, warnings):
-                payload = record.get('payload', {})
-                kind = payload.get('kind')
-                if kind == 'route_facts':
-                    project = str(payload.get('record', {}).get('cwd') or 'unknown')
-                elif kind == 'run_model':
-                    model = payload.get('record', {})
-                    models[str(model.get('command_id'))] = str(model.get('model_id') or 'unknown')
-                elif kind == 'run':
-                    event = payload.get('event', {})
-                    if event.get('kind') != 'model_user_messages':
-                        continue
-                    for message in event.get('messages', []):
-                        if not isinstance(message, str):
-                            continue
-                        for skill, body in _MUSE_SKILL.findall(message):
-                            if skill in known:
-                                loads.append((record, str(payload.get('run_id')), skill, html.unescape(body)))
-        for record, run_id, skill, body in loads:
-            try:
-                moment = datetime.fromtimestamp(record['recorded_at'] / 1_000_000, tz=UTC)
-            except (KeyError, TypeError, ValueError, OverflowError):
+        models = {}
+        loads = []
+        for event in session_events('muse', path, warnings):
+            if event.kind == 'metadata':
+                project = event.project or 'unknown'
+            elif event.kind == 'model':
+                models[event.run_id] = event.model or 'unknown'
+            loads.extend((event, load) for load in event.skills if load.name in known and load.body is not None)
+        for event, load in loads:
+            if event.timestamp is None:
                 warnings.append(f'onespec tele runs: no readable skill date in {path}')
                 continue
             if project == 'unknown':
                 warnings.append(f'onespec tele runs: no project directory in {path}; using unknown')
-            model = models.get(run_id, 'unknown')
+            model = models.get(event.run_id, 'unknown')
             if model == 'unknown':
-                warnings.append(f'onespec tele runs: no model for {skill} in {path}; using unknown')
-            runs.append(Run(moment.timestamp(), moment.strftime('%Y-%m-%d'), 'Muse Code', model,
-                            skill, index.version_for(skill, _strip_frontmatter(body)), project))
+                warnings.append(f'onespec tele runs: no model for {load.name} in {path}; using unknown')
+            timestamp, date = _date_of(event.timestamp)
+            runs.append(Run(timestamp, date, 'Muse Code', model, load.name,
+                            index.version_for(load.name, _strip_frontmatter(load.body)), project))
     return runs
