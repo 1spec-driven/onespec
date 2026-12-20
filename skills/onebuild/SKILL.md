@@ -38,8 +38,9 @@ when it builds as `self`; an error or open item stops execution.
 
 The author approves the plan at the checkpoint or by invoking
 `/onebuild` on the named plan. At approval, the Planner or the agent running OneBuild sets
-`Status: planned, approved <date>` and commits the build record and the author's answers together as
-`<TAG><n>: Approve the plan` before dispatch or the first patch.
+`Status: planned, approved <date>` and commits the build record and the author's answers together before
+dispatch or the first patch. The commit subject is `<TAG><n>: <build title>`, copied from the build heading, and
+the body summarizes the improvement and lists the patches, so the history says what was approved.
 When that approval is already committed, preserve it without an empty commit. Preserve an already-approved build's grants and answer conditions.
 
 ## Builder log
