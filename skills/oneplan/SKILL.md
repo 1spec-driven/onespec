@@ -253,12 +253,17 @@ On a gate error, report it and stop.
 Skip if this is the first build of the change spec. The previous build may have been executed by a different agent — review from the record (the change spec and commits tagged `<tag><build>.*`), not from conversation memory.
 
 - Run `onespec inspect <spec> <ID> [--redo <n>]` and review its missing patches, subject drift and extra commits.
-- Check that the previous build record has a valid `Status:` line and set it from what the record shows. Any of the four statuses the record layout lists is valid, including `planned, approved`. Flag a fully specified build record without a valid `Status:` line as a defect.
+- Flag a fully specified build record without a valid `Status:` line as a defect.
 - Check the previous build's "Author actions at completion" items. List an outstanding item as open, never passed, and present it with the new plan's grants at the checkpoint.
 - Use the acceptance head and tree and the files listed for each later commit by `onespec inspect`. Reuse the recorded acceptance
   when every later commit changes only files the acceptance command does not read (the build record, other
   change specs and docs, or a release's version), and record those commits and the files they change;
   re-run only otherwise. Use the build's accept command when the project declares checkpoint commands. It asks nothing; the review questions wait for Step 4. The author has merged and released before the turn starts. Acceptance inherits the live/external rule: green suite alone does not pass a live claim — observe the real effect; missing or denied proof is a block, not a pass. Fix issues and re-verify until it passes, keeping all fixes **uncommitted**.
+- Update the previous build's status before planning or presenting the checkpoint. When all patches are
+  committed and acceptance passed with every completion item resolved, set
+  `Status: implemented <date> (commits <TAG><n>.*)`. When only author verification remains, set
+  `Status: executed, pending author verification`. Replace `planned, approved` when the patches have
+  been committed. Keep any failed or unobserved acceptance clause open in the review.
 - For patches that claimed a live/external effect, confirm the record shows that effect was observed (not only a green suite or synthetic stand-in). A blocked live step that was marked done or skipped is drift.
 - For a live step added during review, apply Step 2's outside-repository assumption check
   and record what proved it before requesting authorization.
