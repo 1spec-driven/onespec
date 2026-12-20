@@ -21,8 +21,6 @@ _RELATIVE_LINK = re.compile(r"\]\((?![a-z]+:|#)([^)\s]+)\)")
 _VERSION = re.compile(r"\d+\.\d+\.\d+\n")
 _FRONTMATTER = re.compile(r"\A---[ \t]*\n(.*?)^---[ \t]*(?:\n|$)", re.MULTILINE | re.DOTALL)
 _INSTALL_DOCS = {"README.md", "docs/user.md"}
-_GIT_INSTALL_TAG = re.compile(r"(git\+https://github\.com/1spec-driven/onespec@v)(?:\d+\.\d+\.\d+|<version>)(#subdirectory=tool)")
-_PYPI_INSTALL_VERSION = re.compile(r"(uv tool install 'onespec\[telemetry\]==)(?:\d+\.\d+\.\d+|<version>)(')")
 
 
 @dataclass
@@ -393,12 +391,7 @@ def plan_release_files(output_dir: Path, version: str, package_versions: list[Bu
     files.extend(_plan_skill_files(output_dir / "tool/src/onespec/skills", skills, version=version))
     for relative in sorted(_INSTALL_DOCS):
         source = product / "impl" / relative
-        text = source.read_text(encoding="utf-8")
-        for pattern in (_PYPI_INSTALL_VERSION, _GIT_INSTALL_TAG):
-            text, count = pattern.subn(rf"\g<1>{version.strip()}\g<2>", text)
-            if count != 1:
-                raise ValueError(f"{source} needs one PyPI install command and one Git install URL")
-        files.append(BuiltFile(output_dir / relative, text))
+        files.append(BuiltFile(output_dir / relative, source.read_text(encoding="utf-8")))
     return files
 
 

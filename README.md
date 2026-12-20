@@ -22,14 +22,23 @@ The [user guide](docs/user.md) explains the concepts and the build loop.
 Install the command and its matching skills with uv.
 
 ```sh
-uv tool install 'onespec[telemetry]==0.9.3'
+uv tool install onespec
 onespec skills install
 ```
 
-You can also install the command from Git and use its packaged skills.
+To also get telemetry (`onespec tele`: usage, cost and comparisons across Builders), install the `telemetry` extra instead. [Local telemetry setup](docs/user.md#local-telemetry-setup) explains the rest.
 
 ```sh
-uv tool install "git+https://github.com/1spec-driven/onespec@v0.9.3#subdirectory=tool"
+uv tool install 'onespec[telemetry]'
+onespec skills install
+```
+
+To upgrade later, run `uv tool upgrade onespec` and then `onespec skills install` again.
+
+You can also install the command from Git and use its packaged skills. The repository's `main` branch is always the latest release.
+
+```sh
+uv tool install "git+https://github.com/1spec-driven/onespec#subdirectory=tool"
 onespec skills install
 ```
 
