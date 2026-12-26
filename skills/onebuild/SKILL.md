@@ -118,15 +118,17 @@ for it before a retry. Apply this rule with both author-item and checkpoint-comm
    the patch depends on anything the repository does not control, such as another tool's logs or an API's
    responses. Build fixtures from a sample captured on the path the claim covers, such as a dispatched session
    or a project in a repository subdirectory. Reuse live evidence while the checked inputs are unchanged. Judge
-   against the planned claim, not a narrowed post-hoc claim. If the real effect cannot be observed as true
+   against the claim as planned or confirmed with the author, not a narrowed post-hoc claim. If the real effect cannot be observed as true
    (never attempted, inconclusive, or denied), stop before commit: missing proof is a block, not a skip.
 3. **Pre-commit checks**:
    - Confirm the worktree contains only the intended patch scope.
    - Every changed line traces to the patch's stated invariant or to machinery that invariant requires (imports, type plumbing, test setup). A line that traces to neither belongs to another patch: move it out, or report it to the author before committing.
    - Stop for blocking problems or unspecified UI/interaction surfaced by a dependency.
-   - A live/external step that comes back denied, unavailable, or not-authorized — or whose claimed effect cannot be observed — is a blocker even with a green suite. Report it to the author verbatim and stop: do not commit this patch, do not start later patches — that report is the deliverable. Don't route around it: no silent continue, no "pending"/"skipped" status, no marking the patch done, no synthetic proof. Blocked ≠ done; the author decides next.
-   - For user-facing work: check against mature desktop software quality, treat library defaults as implementation details, verify new limits at the limit, map tests across affected workflows and failure paths, and document non-default product choices in the change spec.
+   - A live/external step that comes back denied, unavailable, or not-authorized — or whose claimed effect cannot be observed — is a blocker even with a green suite. Report it to the author verbatim and stop: do not commit or deliver this patch — that report is the deliverable. Don't route around it: no silent continue, no "pending"/"skipped" status, no marking the patch done, no synthetic proof. Blocked ≠ done; the author decides next.
+   - Check the change against the engineering rules in the agent instructions. For user-facing work, treat library defaults as implementation details, verify new limits at the limit, and map tests across affected workflows and failure paths.
 
+   - When a blocker stops the patch, do not start later patches.
+   - Document non-default product choices in the change spec.
 
    Run the declared unit-test command before each patch commit. Run the declared integration-test command
    before each patch commit when the policy says `every patch`. For a suite without a declared command,
@@ -182,7 +184,7 @@ passes.
 
 - When the failing evidence runs against the committed head (a CI job, a
   workflow dispatch), the fix must be committed to be tested: commit each as
-  `<TAG>: Fix <details>` on the build's branch, push it within the build's
+  `<TAG><n>: Fix <details>` on the build's branch, push it within the build's
   authorizations, and retry the clause while its authorization's attempt cap
   allows. Reproduce the failure locally first, and batch fixes into one push.
 - Otherwise keep the fixes **uncommitted** and report the fix diff with its
