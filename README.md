@@ -22,18 +22,18 @@ The [user guide](https://github.com/1spec-driven/onespec/blob/main/docs/user.md)
 Install the command and its matching skills with uv.
 
 ```sh
-uv tool install onespec
+uv tool install --upgrade onespec
 onespec skills install
 ```
 
 To also get telemetry (`onespec tele`: usage, cost and comparisons across Builders), install the `telemetry` extra instead. [Local telemetry setup](https://github.com/1spec-driven/onespec/blob/main/docs/user.md#local-telemetry-setup) explains the rest.
 
 ```sh
-uv tool install 'onespec[telemetry]'
+uv tool install --upgrade 'onespec[telemetry]'
 onespec skills install
 ```
 
-To upgrade later, run `uv tool upgrade onespec` and then `onespec skills install` again.
+To upgrade later, run the same two commands again. Without `--upgrade`, uv keeps the version you have.
 
 You can also install the command from Git and use its packaged skills. The repository's `main` branch is always the latest release.
 
@@ -41,6 +41,8 @@ You can also install the command from Git and use its packaged skills. The repos
 uv tool install "git+https://github.com/1spec-driven/onespec"
 onespec skills install
 ```
+
+To manage the skills with your agent's own tooling, install them from this repository. This adds only the skills, which stop unless the `onespec` command of a matching version is installed too.
 
 This repository is a standard skill directory: `skills/<name>/SKILL.md`.
 
