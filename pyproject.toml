@@ -1,6 +1,6 @@
 [project]
 name = "onespec"
-version = "0.9.5"
+version = "0.10.0"
 description = "Build and install OneSpec skills, run OneSpec workflows, and collect local telemetry"
 readme = "README.md"
 license = "MIT"
