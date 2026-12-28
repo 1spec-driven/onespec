@@ -60,9 +60,8 @@ Each build record contains these parts in order:
    holds the logfmt lines.
 7. Review
 
-Goal tracking applies only to a change spec whose goals carry points. A spec without goals, or
-whose goals have no points, is planned and reviewed as before: no goal tags, no goal, delivery or
-fix lines, and no report of work tied to no goal. A goal without points is not tracked.
+Goal tracking applies only to a change spec whose goals carry points. A spec without them has
+no goal tags, no delivery or fix lines, and no report of work tied to no goal.
 
 At the start of a spec the author gives each goal points for its importance relative to the other
 goals, generously, around 100 each, written `(G<n>=<points>)` after the goal ID. Each backlog item
@@ -71,56 +70,16 @@ both in one tag, `(G1+3,G2+2)`. The author assigns item points; the Planner may 
 flagged as proposed. When a goal falls behind its intended balance, the author gives it dated
 adjustment points with a reason; a goal's progress is its delivered item points over its item
 points, and overall progress weights each goal's progress by its item points plus its adjustment
-points, so adjustment points need no delivery of their own. An item or patch without a tag is
+points, so adjustment points need no delivery of their own. Write them as a list line in the Goals section,
+`(G2+10) 2026-12-26: <reason>`. An item or patch without a tag is
 work tied to no goal. A backlog item an agent proposed is marked `(agent-proposed)`.
 
 A patch is one coherent, verified change; inside a build it lands as exactly one commit named `<TAG><n>.<k>`, the same string as its commit subject. A plan breaks an item's points onto the patches that deliver them: each patch line carries its tag after its ID, `GT1.3 (G1+20,G2+30): <title>`, the tag stays in its commit subject, and the build's promise is the sum of its patch tags. Patch numbers restart at 1 for each build.
 
 A finished change spec is a record of what was built, not a plan: plan from this layout, never from a finished spec. Retiring a change spec keeps its `Status:` lines.
 
-## Finding and parsing specs
 
-### Find specs
-
-Use the `refines:` frontmatter graph to identify spec files positively:
-
-1. **Files with `refines:` frontmatter** — these are specs. Resolve each path relative to the spec file first; if it does not identify a spec there, resolve it from the repository root. Collect the resolved files; those are also specs (parent or root specs). Repeat transitively until no new files are found.
-2. **Remaining Markdown files** (not yet identified) — apply heuristic exclusion: skip README, CHANGELOG, LICENSE, TODO lists, contribution guides, developer runbooks, and coding-conventions or process documents. These describe *how to work on* the project, not *what it must do*, and have no implementable behavioral contract. Any unexcluded remainder is likely a root spec with no children yet.
-
-List specs under a `history/` directory as history and show their provenance when it helps explain the
-current specs. Keep their refinement edges available for historical context. Count coverage, flag gaps,
-and recommend work for active specs. A gap or a retired workflow in history does not create a current
-obligation.
-
-**Change specs** describe planned, time-bounded changes that fold back into the parent spec once implemented.
-
-By default, change specs live in `docs/todo/`. A project can override this location in its root spec — when scanning, look for an explicit declaration there before falling back to the default.
-
-A change spec links to the spec it amends with a `refines:` frontmatter edge:
-
-```yaml
----
-refines: ../spec.md
----
-```
-
-Lifecycle:
-
-1. Author the change spec in the change-spec folder, with `refines:` to the parent it modifies.
-2. Implement; coverage of its chunks rises to 100%.
-3. Fold the now-stable durable content into the parent spec and retire the change spec; the `onewrap` skill does this.
-
-A change spec at 100% coverage that has not been retired is a smell: either the parent is missing durable content from the change, or the change spec is forgotten. Surface this in reports.
-
-### Extract spec chunks
-
-Read each active spec fully, then split it into chunks by heading. Each heading (any level) defines a spec chunk. Record:
-- the heading text
-- the file path
-- the body text under that heading (up to the next heading of same or higher level)
-
-Classify headings that are purely structural — umbrella sections whose normative content lives entirely in their sub-headings, with no prose of their own — as "not applicable" rather than extracting them as independent chunks.
-
+The change spec's `refines:` path names its parent, relative to the change spec or else from the repository root.
 
 When the change spec tracks goals, close the spec only when every goal is delivered or the author
 dropped it by name. The wrap
@@ -131,7 +90,7 @@ dropped by name stops the wrap.
 
 Run the `onereview` skill over the change spec's delta: the files touched by commits tagged with its build tag, or, when no commits carry the tag, everything changed since the spec was added. Treat the change spec itself as the spec under review.
 
-Any gap, refinement gap or implementation without spec in that report stops the wrap. Ask the review for the complete list of blockers, not its ten-item summary, and present every one: the author sees each gap they are asked to waive. Present the report and wait: the author either fixes the gap or accepts it by name. Accepted gaps are listed in the fold diff so they stay visible.
+Any gap, refinement gap or implementation without spec in that report stops the wrap. Ask the review for the complete list of blockers and present every one. Wait: the author either fixes the gap or accepts it by name. Accepted gaps are listed in the fold diff so they stay visible.
 
 ### 2. Fold
 
@@ -141,7 +100,21 @@ Classify each part of the change spec:
 - **Code-checkable contracts** (entity shapes, function signatures) — fold into the code spec (for example `src/spec.ts`) if not already there.
 - **Implementation details** (file paths, step ordering, schema migrations, scaffolding plans, build and patch records) — do not fold. The code and its commits are the record once implemented.
 
-Keep each folded rule as short as the parent spec's own rules: removing any part must change the product the spec describes.
+Fit the folded rules into the parent spec rather than appending them. Replace the parent's existing statement of a
+rule the change supersedes, and place each new rule after the concepts it uses and among
+sections at its level of abstraction, moving a section when needed.
+
+### Spec writing
+
+A spec is written so that:
+
+- its **content flows** from higher to lower level, and it uses a concept only after defining it;
+- it is **coherent**: adjacent sections are normally at the same level of abstraction. Cover every concept at one
+  level before refining any of them (breadth first), rather than taking one concept down to its lowest level and
+  then climbing back up for the next;
+- it is **minimal**: removing any part would change the product built from it. It states each rule once, and
+  leaves out history, plans and repeated summaries.
+
 
 ### 3. Present the fold
 

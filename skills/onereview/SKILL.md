@@ -102,13 +102,10 @@ When a prompt asks for refinement gaps, use these categories:
 
 ### Reporting limits
 
-Always report full counts for each section.
-
-When a section would contain more than 10 items, show the 10 most important examples and summarize the remainder as omitted items. When `onewrap` runs the review, or a person must waive gaps, list every blocker (each gap, refinement gap and implementation without spec) in full: the author sees every gap they are asked to waive.
+Always report full counts for each section. In a section with more than 10 items, show the 10 most important and summarize the rest as omitted. When `onewrap` runs the review, or a person must waive gaps, list every blocker (each gap, refinement gap and implementation without spec) in full: the author sees every gap they are asked to waive.
 
 ## Rules
 
-- Do not modify any files. This is a read-only review.
 - Do not invent spec chunks that aren't in the spec files.
 - If a spec chunk is too abstract to map to code (e.g., a principle like "Simplicity"), classify it as "not applicable" rather than a gap.
 - If the project has no spec files, say so and stop.
@@ -146,50 +143,38 @@ Report coverage and eligibility on separate lines. A change spec is **READY TO R
 If the project has no change specs, omit the section.
 
 
+### Spec structure
+
+When the scope includes a changed spec, check its text against the rules below. Report each concept used before
+its definition, each jump back up from detail to a higher-level concept, each rule stated more than once, and each part whose removal would change nothing in the product.
+
+### Spec writing
+
+A spec is written so that:
+
+- its **content flows** from higher to lower level, and it uses a concept only after defining it;
+- it is **coherent**: adjacent sections are normally at the same level of abstraction. Cover every concept at one
+  level before refining any of them (breadth first), rather than taking one concept down to its lowest level and
+  then climbing back up for the next;
+- it is **minimal**: removing any part would change the product built from it. It states each rule once, and
+  leaves out history, plans and repeated summaries.
+
+
 ### Maintainability assessment
+
+Run this assessment when the request asks for it or when the project's or system's `review` setting is `always`.
+A request limited to maintainability runs only this pass, with no coverage report.
 
 Read [the maintainability checklist](maintainability.md). For an identified build,
 review the entire `<ID>.*` diff, including Builder-written code that a later review fixed;
 exclude generated, vendored and lock files. Apply every core check and the project's own agent
 rules, counting the groups separately. Name each check, severity, `file:line` and a one-line
-explanation. Remain read-only: present findings to the author or caller, including findings
-that block acceptance; do not make fixes as part of this skill.
+explanation, and list high-severity findings in the summary. If no build can be identified from the
+invocation, change spec or commit subjects, say that build attribution is unavailable.
 
-When oneplan calls this review, return findings and counts for its single combined score.
-Do not emit duplicate assessment lines. A request limited to maintainability is a separate
-path: it runs this checklist pass with no coverage report and without expanding into an
-unrelated workspace coverage audit.
-
-In a standalone build review, emit one report with the identified build ID. If no build can be
-identified from the invocation, change spec or commit subjects, keep the findings in the human
-report, state that build attribution is unavailable, and do not invent a keyed score line.
-
-Read the installed OneSpec version (the `VERSION` beside this skill's `SKILL.md`) and the
-reviewing model from host logs. State `unknown` when either cannot be observed; never guess
-the model from memory or its own claimed identity. A required version that cannot be observed
-cannot form a valid keyed report: state the missing evidence in the human summary. An unknown
-host model can use `model=unknown`. Builder identity belongs to telemetry's host-log join and
-is not a field in the report lines.
-
-
-### Telemetry reports
-
-From the project, run `onespec report --help` for the report labels and keys. Append each prepared line with
-`onespec report '<line>'`. For a redo review pass `--redo <n>`. Append the review's score first, followed by
-its findings. Keep the checkpoint message in prose and the reports in the build log.
-
-Write complexity and goal promises before execution. Record the checkpoint count after observing the author's
-review answers. Use observed evidence for the review and leave unsupported assessments out of the log. State any
-missing evidence in the human review. Planning findings count toward planning impact.
-
-
-Prepare `onespec-score` with `skill=onereview`, `checklist=ran`, the separate core/project
-counts, and one `onespec-finding` line per finding. This assessment cannot certify acceptance
-that the review did not run: use `acceptance=fail` and name the unobserved acceptance in
-`failed_clause`. Obtain the blocked-live-step count from observed evidence or the build record;
-do not invent it. If required report evidence is unavailable, state the missing evidence in
-the human report instead of fabricating a valid line. For a standalone review, append the assessment
-with `onespec report` and list high-severity findings in the human summary. Keep the project read-only.
+Report findings, including those that block acceptance, to the author or to the calling `oneplan`. Never append
+report lines with `onespec report`: `oneplan` records the build's one score, and a second one would distort the
+comparison of Builder models.
 
 ### Produce the report
 
@@ -227,7 +212,6 @@ Spec chunks where both implementation and tests were found.
 - **<heading>** (<file path>)
   - implementation: <file>:<line> — `<function or class>`
   - test: <file>:<line> — `<test function>`
-  - suggested: add `"""(spec) <heading>"""` to <locations>
 
 ### Not applicable (<count>)
 Spec chunks that describe process, principles, or non-functional aspects
@@ -237,7 +221,13 @@ umbrella sections whose normative content lives entirely in their sub-headings.
 - **<heading>** (<file path>) — <reason>
 ```
 
-Keep the structure above, but if any section exceeds 10 items, show the 10 most important examples and summarize the remainder.
+When a spec changed, add:
+
+```
+### Spec structure (<count>)
+
+- **<heading>** (<file path>:<line>) — <used before defined | out of level | stated more than once | removable>: <what and where>
+```
 
 ### Unexamined areas
 

@@ -98,13 +98,10 @@ When a prompt asks for refinement gaps, use these categories:
 
 ### Reporting limits
 
-Always report full counts for each section.
-
-When a section would contain more than 10 items, show the 10 most important examples and summarize the remainder as omitted items. When `onewrap` runs the review, or a person must waive gaps, list every blocker (each gap, refinement gap and implementation without spec) in full: the author sees every gap they are asked to waive.
+Always report full counts for each section. In a section with more than 10 items, show the 10 most important and summarize the rest as omitted. When `onewrap` runs the review, or a person must waive gaps, list every blocker (each gap, refinement gap and implementation without spec) in full: the author sees every gap they are asked to waive.
 
 ## Rules
 
-- Do not modify any files. This is a read-only review.
 - Do not invent spec chunks that aren't in the spec files.
 - If a spec chunk is too abstract to map to code (e.g., a principle like "Simplicity"), classify it as "not applicable" rather than a gap.
 - If the project has no spec files, say so and stop.

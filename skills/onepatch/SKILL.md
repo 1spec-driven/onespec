@@ -71,29 +71,39 @@ changes uncommitted. Report the checks you ran and which behavior remains untest
 
 When the fix repairs a defect a build introduced and the defective build's change spec tracks
 goals, append an `onespec-fix` line with `onespec report` and use `onespec report --help` for its keys.
-Charge the fixer's point estimate to the build and include `patch` when the defect came from one patch.
-Add `cause=planning` when the build's plan caused the defect; that fix is charged to planning.
-Charge at least the points of that patch, or the build's points per patch when the defect
-traces to no single patch.
+Charge your point estimate to the build: at least the points of the patch the defect came from, named in
+`patch`, or the build's points per patch when it traces to no single patch. Add `cause=planning` when the
+build's plan caused the defect; that charges planning instead.
+
+## Live clauses
+
+A **live clause** is a claim that only observing a real effect outside the repository can prove, such as a
+published package. A patch that depends on anything the repository does not control, such as another tool's
+logs or an API's responses, makes a live claim too.
+
+- Observe the actual effect. A green suite is necessary but not sufficient, and a synthetic stand-in proves
+  the handler, not the claim.
+- Build fixtures from a sample captured on the path the claim covers, such as a dispatched session or a
+  project in a repository subdirectory.
+- Quote in the evidence the output line of the command the clause names, not a count made beside it.
+- Judge against the claim as planned or confirmed with the author, not a narrowed post-hoc claim.
+- Reuse live evidence while the checked inputs are unchanged.
+- An effect that cannot be observed as true (never attempted, inconclusive, denied, unavailable or not
+  authorized) is a block, even with a green suite. Report it to the author verbatim and stop: do not commit or
+  deliver the work it belongs to. That report is the deliverable. Don't route around it: no silent continue, no
+  "pending" or "skipped" status, no marking the work done, no synthetic proof. The author decides next.
 
 ## Patch checks
 
-The same patch checks as `onebuild` apply to everything landed here:
+Apply these checks to everything landed here:
 
 2. **Verify** the patch's invariant. Run its focused tests and the project's required gates before delivery.
    For testable behavior, use an existing test that fails before the patch and passes after. Add a case
-   when coverage is missing. Green is necessary but not sufficient: a live claim needs an observation of the
-   actual external effect, and a synthetic stand-in proves the handler, not the claim. This holds equally when
-   the patch depends on anything the repository does not control, such as another tool's logs or an API's
-   responses. Build fixtures from a sample captured on the path the claim covers, such as a dispatched session
-   or a project in a repository subdirectory. Reuse live evidence while the checked inputs are unchanged. Judge
-   against the claim as planned or confirmed with the author, not a narrowed post-hoc claim. If the real effect cannot be observed as true
-   (never attempted, inconclusive, or denied), stop before commit: missing proof is a block, not a skip.
+   when coverage is missing. A live claim also needs the observation [Live clauses](#live-clauses) describes.
 3. **Pre-commit checks**:
    - Confirm the worktree contains only the intended patch scope.
    - Every changed line traces to the patch's stated invariant or to machinery that invariant requires (imports, type plumbing, test setup). A line that traces to neither belongs to another patch: move it out, or report it to the author before committing.
    - Stop for blocking problems or unspecified UI/interaction surfaced by a dependency.
-   - A live/external step that comes back denied, unavailable, or not-authorized — or whose claimed effect cannot be observed — is a blocker even with a green suite. Report it to the author verbatim and stop: do not commit or deliver this patch — that report is the deliverable. Don't route around it: no silent continue, no "pending"/"skipped" status, no marking the patch done, no synthetic proof. Blocked ≠ done; the author decides next.
    - Check the change against the engineering rules in the agent instructions. For user-facing work, treat library defaults as implementation details, verify new limits at the limit, and map tests across affected workflows and failure paths.
 
 

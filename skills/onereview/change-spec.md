@@ -39,9 +39,8 @@ Each build record contains these parts in order:
    holds the logfmt lines.
 7. Review
 
-Goal tracking applies only to a change spec whose goals carry points. A spec without goals, or
-whose goals have no points, is planned and reviewed as before: no goal tags, no goal, delivery or
-fix lines, and no report of work tied to no goal. A goal without points is not tracked.
+Goal tracking applies only to a change spec whose goals carry points. A spec without them has
+no goal tags, no delivery or fix lines, and no report of work tied to no goal.
 
 At the start of a spec the author gives each goal points for its importance relative to the other
 goals, generously, around 100 each, written `(G<n>=<points>)` after the goal ID. Each backlog item
@@ -50,7 +49,8 @@ both in one tag, `(G1+3,G2+2)`. The author assigns item points; the Planner may 
 flagged as proposed. When a goal falls behind its intended balance, the author gives it dated
 adjustment points with a reason; a goal's progress is its delivered item points over its item
 points, and overall progress weights each goal's progress by its item points plus its adjustment
-points, so adjustment points need no delivery of their own. An item or patch without a tag is
+points, so adjustment points need no delivery of their own. Write them as a list line in the Goals section,
+`(G2+10) 2026-12-26: <reason>`. An item or patch without a tag is
 work tied to no goal. A backlog item an agent proposed is marked `(agent-proposed)`.
 
 A patch is one coherent, verified change; inside a build it lands as exactly one commit named `<TAG><n>.<k>`, the same string as its commit subject. A plan breaks an item's points onto the patches that deliver them: each patch line carries its tag after its ID, `GT1.3 (G1+20,G2+30): <title>`, the tag stays in its commit subject, and the build's promise is the sum of its patch tags. Patch numbers restart at 1 for each build.
