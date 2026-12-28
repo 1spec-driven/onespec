@@ -40,6 +40,8 @@ _REQUIRED = {
     'onespec-delivery': frozenset(('build', 'goal', 'earned', 'result', 'note')),
     'onespec-fix': frozenset(('build', 'points', 'note')),
 }
+# Read from older logs and never written: patch tags hold the promise.
+_READ_ONLY = frozenset(('onespec-goal',))
 _COUNTS = _CHECKLIST_KEYS | {'external_systems', 'blocked_live_steps', 'planned_patches', 'failed_review_answers', 'points', 'earned'}
 _CORE_CHECKS = frozenset(('F1', 'F2', 'F3', 'F4', 'F5', 'S1', 'S2', 'S3', 'D1', 'D2', 'D3', 'E1', 'E2', 'T1', 'T2', 'P1'))
 _CONDITIONAL_KEYS = {
@@ -174,6 +176,8 @@ def _pairs(body: str) -> dict[str, str]:
 def report_help() -> str:
     lines = ['Report labels and keys:']
     for kind, required in _REQUIRED.items():
+        if kind in _READ_ONLY:
+            continue
         lines.append(f'{kind}: {", ".join(sorted(required))}')
         lines.extend(f'  {condition}: {", ".join(sorted(keys))}'
                      for condition, keys in _CONDITIONAL_KEYS.get(kind, {}).items())
@@ -200,6 +204,8 @@ def write_report(cwd: Path, archive: Path, line: str, redo: int) -> None:
     if not blocks or blocks[0]['raw'] != line:
         raise ValueError(f'unknown or malformed report label: {line.partition(" ")[0]!r}')
     block = blocks[0]
+    if block['kind'] in _READ_ONLY:
+        raise ValueError(f'{block["kind"]} is no longer written: the goal tags on the build\'s patches state its promised points')
     if block['warning']:
         raise ValueError(block['warning'].removesuffix('; raw report retained.'))
     checkout = main_checkout(cwd)

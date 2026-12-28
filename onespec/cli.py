@@ -312,12 +312,10 @@ def build(
 
 
 @app.command(name='publish')
-def publish_command(tag: str | None = None, *, remote: str = 'public',
-                    first_publish_from: str | None = None, archive_tag: str | None = None) -> None:
+def publish_command(tag: str | None = None, *, remote: str = 'public') -> None:
     """Publish the committed impl subtree to public main and its version tag."""
     try:
-        tag, split = publish_release(Path.cwd(), tag, remote=remote, first_publish_from=first_publish_from,
-                                     archive_tag=archive_tag)
+        tag, split = publish_release(Path.cwd(), tag, remote=remote)
     except (OSError, ValueError) as error:
         print(f'onespec publish: {error}', file=sys.stderr)
         raise SystemExit(1) from error

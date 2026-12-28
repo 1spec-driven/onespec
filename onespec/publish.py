@@ -41,28 +41,17 @@ def _tag_target(refs: dict[str, str], ref: str) -> str | None:
     return refs.get(f'{ref}^{{}}', refs.get(ref))
 
 
-def publish_release(directory: Path, tag: str | None, *, remote: str,
-                    first_publish_from: str | None, archive_tag: str | None) -> tuple[str, str]:
+def publish_release(directory: Path, tag: str | None, *, remote: str) -> tuple[str, str]:
     root = Path(_git(directory, 'rev-parse', '--show-toplevel').stdout.strip())
     head = _git(root, 'rev-parse', 'HEAD').stdout.strip()
     tag = _release_tag(root, head, tag)
     tag_ref = f'refs/tags/{tag}'
-    if (first_publish_from is None) != (archive_tag is None):
-        raise ValueError('--first-publish-from and --archive-tag must be supplied together')
-    archive_ref = f'refs/tags/{archive_tag}' if archive_tag else None
-    if archive_tag is not None:
-        if not archive_tag.startswith('archive/'):
-            raise ValueError('--archive-tag must start with archive/')
-        _git(root, 'check-ref-format', f'refs/tags/{archive_tag}')
-
     targets = _git(root, 'remote', 'get-url', '--push', '--all', '--', remote).stdout.splitlines()
     if len(targets) != 1:
         raise ValueError(f'remote {remote} must have exactly one push URL')
     target = targets[0]
     split = _git(root, 'subtree', 'split', '--prefix', _PREFIX, head).stdout.strip()
     names = [_MAIN, tag_ref, f'{tag_ref}^{{}}']
-    if archive_ref:
-        names.extend([archive_ref, f'{archive_ref}^{{}}'])
     refs = {ref: oid for oid, ref in (line.split('\t', 1) for line in
                                     _git(root, 'ls-remote', '--', target, *names).stdout.splitlines())}
     published = _tag_target(refs, tag_ref)
@@ -70,25 +59,13 @@ def publish_release(directory: Path, tag: str | None, *, remote: str,
         raise ValueError(f'tag {tag} already names another commit ({published})')
 
     tip = refs.get(_MAIN)
-    options = ['--atomic', '--no-follow-tags']
     refspecs = [f'{split}:{_MAIN}']
     if published is None:
         refspecs.append(f'{split}:{tag_ref}')
-    if first_publish_from is not None and archive_ref is not None:
-        archived = _tag_target(refs, archive_ref)
-        if archived is not None and archived != first_publish_from:
-            raise ValueError(f'tag {archive_tag} already names another commit ({archived})')
-        if tip != split or archived is None:
-            if tip != first_publish_from:
-                raise ValueError(f'public main is {tip or "missing"}; expected {first_publish_from}')
-            if archived is None:
-                _ensure_commit(root, target, first_publish_from)
-                refspecs.append(f'{first_publish_from}:{archive_ref}')
-            options.append(f'--force-with-lease={_MAIN}:{first_publish_from}')
-    elif tip is not None and tip != split:
+    if tip is not None and tip != split:
         _ensure_commit(root, target, tip)
         if _git(root, 'merge-base', '--is-ancestor', tip, split, allowed=(0, 1)).returncode:
             raise ValueError(f'public main does not fast-forward from {tip} to {split}')
 
-    _git(root, 'push', *options, '--', target, *refspecs)
+    _git(root, 'push', '--atomic', '--no-follow-tags', '--', target, *refspecs)
     return tag, split
