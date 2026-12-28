@@ -14,7 +14,7 @@ do, and OneSpec keeps them current as the product changes:
 - **Not done until proven.** Every build records the evidence that it
   delivered what it set out to.
 
-OneSpec ships as seven agent skills: instructions your coding agent loads when
+OneSpec ships as six agent skills: instructions your coding agent loads when
 you invoke one. They run in Claude Code and Codex, and in any host that reads
 a standard skills directory. Your specs are ordinary Markdown files in your
 repository.
@@ -159,13 +159,13 @@ It stops on a gate error. Dispatch blocks on open items outside the build's own 
 when building as `self`. Plans contain no mid-build actions. Each item asks one action answerable in one word.
 The Planner can record `AUTHOR:observed <evidence>` for an effect it has observed; approvals and grants stay yours.
 Approve a plan at the checkpoint or invoke `/onebuild`; its status becomes `planned, approved`.
-The Planner commits the plan when it writes it; the agent running OneBuild commits approval and your answers
-before dispatch or execution. Existing authorizations keep their scope, attempt limits and answer conditions.
+The plan stays uncommitted until you approve it; the Planner or the agent running OneBuild then commits it with your
+answers before dispatch or execution. Existing authorizations keep their scope, attempt limits and answer conditions.
 
-The Builder commits patches and writes build-level verification, attempts and problems as logfmt lines
-in its section. If stuck it reports and stops. The Planner reads that section and the commits and
-relaunches on progress; if you must act it adds an item at an unplanned checkpoint. The Planner owns
-plan and review, the Builder owns commits and its section, and you own your answers.
+The Builder commits patches and records verification, attempts and problems in its log outside the checkout. If
+stuck it reports and stops. The Planner reads the log and the commits and relaunches on progress; if you must act it
+adds an item at an unplanned checkpoint. The Planner owns plan and review, the Builder owns commits and its log, and
+you own your answers.
 
 Projects already declaring authorize or review commands keep using them unchanged until explicitly migrated.
 The accept command continues collecting evidence without questions.
@@ -317,29 +317,23 @@ Status: planned, awaiting author checkpoint
 
 ## Review settings and metrics
 
-OnePlan prepares `onespec-score` for the previous build and `onespec-plan` complexity for the new
-plan, then prints them once in the checkpoint message only, inside a single `logfmt` fence.
-Findings use `onespec-finding`; observed review-answer counts use `onespec-checkpoint`.
-Their typed keys are shared by OnePlan and Onereview. Quote values with spaces, equals signs
-or quotes; only quote and backslash escapes are supported. Placeholder examples never join
-telemetry. Malformed reports stay archived raw with a warning; 0.5.0 fences remain readable.
-The latest plan before a build start line or first patch commit wins; differing plans after
-that boundary make complexity unknown. Reports stay in the session rather than the change spec. Set `review: always`,
+OneSpec records an assessment of every build so that you can compare Builder models: the plan's complexity before
+execution, then one score, its findings and, for goals with points, what was delivered. OnePlan appends these lines
+to the build's log with `onespec report` and presents the review in prose. `onespec tele compare` reads them.
+
+The score includes maintainability findings only when the checklist ran. Set `review: always`,
 `review: on-demand` (the default), or `review: never` under `## OneSpec settings` in the project's
-agent instructions. `/oneplan review` requests the maintainability checklist once. It reports
-findings separately from acceptance fixes so scoring does not widen the build's scope.
+agent instructions. Use `always` while comparing models. `/oneplan review` requests the checklist once. Its
+findings stay separate from acceptance fixes, so scoring does not widen the build's scope.
 
 Invocation settings override project instructions, then the system TOML config, then defaults.
 The config is `$ONESPEC_CONFIG`, or `onespec/config.toml` in the platform user-config directory:
 macOS `~/Library/Application Support`, Linux `$XDG_CONFIG_HOME` or `~/.config`, Windows `%APPDATA%`.
 A missing default config uses the defaults. `builder` defaults to `self`; Builder dispatch is
-part of `onebuild`. Reviewers report the observed host model and shared OneSpec version, or
-`unknown` when those cannot be observed.
+part of `onebuild`.
 
-Onereview also applies the core and project maintainability checks. Findings name a check,
-severity and source location. It stays read-only. Standalone build reviews can emit a score;
-when OnePlan calls it, findings feed the Planner's single combined assessment. A maintainability
-assessment does not certify acceptance that the review did not run.
+OneReview applies the same checklist when you ask it for a build's maintainability. It stays read-only and reports
+its findings to you without recording a score, so it does not affect the comparison.
 
 ## Builder dispatch
 
@@ -353,7 +347,7 @@ the next OnePlan reviews the result.
 The built-in Builders are `claude`, `codex`, `muse`, `grok` and `cursor`. Run `onespec builders`
 to see which are installed. Claude, Codex, Grok and Muse run without approval prompts or an agent
 sandbox. Run dispatched Builders on a machine that serves as the sandbox, such as a development VM.
-The default launcher uses `hc` from `PATH`. Add a Builder table to the optional system config to
+Add a Builder table to the optional system config to
 select an agent, model or effort for a named Builder.
 
 ```toml
@@ -361,6 +355,19 @@ select an agent, model or effort for a named Builder.
 agent = "codex"
 effort = "medium"
 ```
+
+The default launcher uses `onespec` and `hc` from `PATH`:
+
+| Key in `[launcher]` | Default template |
+|---|---|
+| `command` | `onespec launch hc --name {name} --cwd {cwd} {builder_command} {task}` |
+| `wait` | `hc wait {name}` |
+| `close` | `hc kill {name}` |
+| `which` | `hc exec which {program}` |
+
+Before using the default `command`, dispatch requires `hc ls` to succeed within ten seconds. If it fails, install
+`hc`, configure `[launcher]`, or use `builder: self`. With no `hc` program and no `which` override, the program check
+uses the current `PATH`.
 
 Override launcher templates individually in `[launcher]`. In the `command` template, pass
 `{name}`, `{cwd}`, `{builder_command}` and `{task}` once each as separate arguments. Commands
@@ -377,7 +384,8 @@ its log and commits, relaunches after progress, and raises a lack of progress wi
 caps apply across relaunches.
 
 The `onespec launch hc` wrapper adds `--no-daemon` to Codex when absent and answers known
-Muse, Codex, Grok and Cursor trust dialogs once in the checkout you dispatched. It confirms
+Muse, Codex, Grok, Cursor and Claude Code trust dialogs once in the checkout you dispatched. For Claude Code's
+Bypass Permissions warning it selects `Yes, I accept`. It confirms
 delivery when the task's first 64 whitespace-normalized characters are visible or hc reports
 `working`. The startup deadline is 20 seconds, within OneBuild's launcher deadline. It waits
 on hc output/status events and never resends the task. Unknown blocking screens and startup
